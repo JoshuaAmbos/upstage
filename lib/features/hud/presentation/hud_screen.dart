@@ -360,7 +360,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                             primaryText: primaryText,
                             secondaryText: secondaryText,
                           ),
-                          if (telemetry.isInitializingModel ||
+                          if (!telemetry.isInitializingModel &&
                               telemetry.statusBannerText != null) ...[
                             const SizedBox(height: 10),
                             Padding(
@@ -805,19 +805,48 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                       ),
                     ),
                   )
-                : Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Start speaking to see live transcript...',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontStyle: FontStyle.italic,
-                        color: secondaryText.withValues(alpha: 0.85),
+                : telemetry.isInitializingModel
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: AppColors.brandPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'Initializing speech engine...',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontStyle: FontStyle.italic,
+                                  color: secondaryText.withValues(alpha: 0.9),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Start speaking to see live transcript...',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontStyle: FontStyle.italic,
+                            color: secondaryText.withValues(alpha: 0.85),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
           ),
         ],
       ),

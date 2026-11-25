@@ -7,11 +7,17 @@ class PcmFloatConversion {
   final Float32List samples;
   final double rms;
   final int? trailingOddByte;
+  final double trailingSample;
+  final double appliedGain;
+  final int peakAmplitude;
 
   const PcmFloatConversion({
     required this.samples,
     required this.rms,
     this.trailingOddByte,
+    this.trailingSample = 0.0,
+    this.appliedGain = 1.0,
+    this.peakAmplitude = 0,
   });
 }
 
@@ -46,10 +52,14 @@ class TelemetryCalculator {
   static const int minIntentionalPauseMs = 2000;
   static const int maxIntentionalPauseMs = 3500;
 
+  static const int agcNoiseFloorPeak = 350;
+  static const int agcQuietCeilingPeak = 18000;
+  static const double maxAgcGain = 4.5;
+  static const double preEmphasisCoeff = 0.95;
+
   static final RegExp _whitespacePattern = RegExp(r'\s+');
   static final RegExp _wordTokenPattern = RegExp(r"[a-zA-Z0-9']+");
   static final RegExp _alphanumericCharPattern = RegExp(r'[a-zA-Z0-9]');
-  static final RegExp _contractionPattern = RegExp(r"[a-zA-Z]+'[a-zA-Z]+");
   static final RegExp _lettersPattern = RegExp(r'[A-Za-z]');
   static final RegExp _standaloneIPattern =
       RegExp(r"\bi('(m|ve|ll|d))?\b", caseSensitive: false);
@@ -57,6 +67,8 @@ class TelemetryCalculator {
   static PcmFloatConversion convertPcm16ToFloat32(
     Uint8List rawBytes, {
     int? carryByte,
+    double previousSample = 0.0,
+    double? previousAgcGain,
   }) {
     Uint8List workingBytes = rawBytes;
     if (carryByte != null) {
@@ -76,24 +88,55 @@ class TelemetryCalculator {
         samples: Float32List(0),
         rms: 0.0,
         trailingOddByte: nextCarry,
+        trailingSample: previousSample,
+        appliedGain: previousAgcGain ?? 1.0,
+        peakAmplitude: 0,
       );
     }
 
     final byteData = ByteData.sublistView(workingBytes, 0, evenLength);
+    int peak = 0;
+    for (int i = 0; i < sampleCount; i++) {
+      final int sample = byteData.getInt16(i * bytesPerSample, Endian.little);
+      final int absSample = sample.abs();
+      if (absSample > peak) {
+        peak = absSample;
+      }
+    }
+
+    double targetGain = 1.0;
+    if (peak > agcNoiseFloorPeak && peak < agcQuietCeilingPeak) {
+      targetGain = (agcQuietCeilingPeak / peak).clamp(1.0, maxAgcGain);
+    }
+
+    final double startGain = previousAgcGain ?? targetGain;
+    final double endGain = previousAgcGain == null
+        ? targetGain
+        : (startGain + 0.35 * (targetGain - startGain)).clamp(1.0, maxAgcGain);
+
     final floatSamples = Float32List(sampleCount);
     double sumSquares = 0.0;
+    double prevX = previousSample;
+    final double gainStep =
+        sampleCount > 1 ? (endGain - startGain) / (sampleCount - 1) : 0.0;
 
     for (int i = 0; i < sampleCount; i++) {
       final int sample = byteData.getInt16(i * bytesPerSample, Endian.little);
-      final double normalized = sample / 32768.0;
-      floatSamples[i] = normalized;
-      sumSquares += normalized * normalized;
+      final double frameGain = startGain + (gainStep * i);
+      final double x = ((sample / 32768.0) * frameGain).clamp(-1.0, 1.0);
+      final double y = (x - preEmphasisCoeff * prevX).clamp(-1.0, 1.0);
+      prevX = x;
+      floatSamples[i] = y;
+      sumSquares += x * x;
     }
 
     return PcmFloatConversion(
       samples: floatSamples,
       rms: math.sqrt(sumSquares / sampleCount),
       trailingOddByte: nextCarry,
+      trailingSample: prevX,
+      appliedGain: endGain,
+      peakAmplitude: peak,
     );
   }
 
@@ -102,18 +145,13 @@ class TelemetryCalculator {
   }
 
   static int countSpokenWords(String text) {
-    final normalized = _normalizeApostrophes(text).trim();
-    if (normalized.isEmpty) return 0;
+    final normalizedText =
+        _normalizeApostrophes(text).replaceAll(_whitespacePattern, ' ').trim();
+    if (normalizedText.isEmpty) return 0;
 
     int count = 0;
-    for (final match in _wordTokenPattern.allMatches(normalized)) {
-      final token = match.group(0)!.replaceAll(RegExp(r"^'+|'+$"), '');
-      if (token.isEmpty || !_alphanumericCharPattern.hasMatch(token)) {
-        continue;
-      }
-      if (_contractionPattern.hasMatch(token)) {
-        count += 2;
-      } else {
+    for (final match in _wordTokenPattern.allMatches(normalizedText)) {
+      if (_alphanumericCharPattern.hasMatch(match.group(0)!)) {
         count += 1;
       }
     }
@@ -122,7 +160,7 @@ class TelemetryCalculator {
 
   static String normalizeRecognizedSegment(
     String rawText, {
-    required bool capitalizeFirstLetter,
+    bool capitalizeFirstLetter = true,
   }) {
     String cleaned =
         _normalizeApostrophes(rawText).replaceAll(_whitespacePattern, ' ').trim();
@@ -161,8 +199,10 @@ class TelemetryCalculator {
     required String committedTranscript,
     required String partialText,
   }) {
-    final trimmedCommitted = committedTranscript.trim();
-    final trimmedPartial = partialText.trim();
+    final trimmedCommitted =
+        committedTranscript.replaceAll(_whitespacePattern, ' ').trim();
+    final trimmedPartial =
+        partialText.replaceAll(_whitespacePattern, ' ').trim();
 
     if (trimmedPartial.isEmpty) {
       return trimmedCommitted;
@@ -170,13 +210,15 @@ class TelemetryCalculator {
 
     final formattedPartial = normalizeRecognizedSegment(
       trimmedPartial,
-      capitalizeFirstLetter: trimmedCommitted.isEmpty,
+      capitalizeFirstLetter: true,
     );
 
     if (trimmedCommitted.isEmpty) {
       return formattedPartial;
     }
-    return '$trimmedCommitted $formattedPartial';
+    return '$trimmedCommitted $formattedPartial'
+        .replaceAll(_whitespacePattern, ' ')
+        .trim();
   }
 
   static double computeWindowedWpm({
@@ -226,7 +268,8 @@ class TelemetryCalculator {
     required List<TelemetryPoint> points,
     required SpeechProfile profile,
   }) {
-    final activePoints = points.where((p) => p.instantWpm > 0.0).toList();
+    final activePoints =
+        points.where((p) => p.instantWpm > 0.0 && !p.isPauseEvent).toList();
     if (activePoints.isEmpty) return null;
     final inZoneCount = activePoints
         .where(

@@ -152,6 +152,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   final List<TelemetryPoint> _recordedPoints = <TelemetryPoint>[];
 
   StreamSubscription<Uint8List>? _audioStreamSub;
+  StreamSubscription<SherpaDecodeOutcome>? _decodeOutcomeSub;
   SpeechCaptureGateway? _gateway;
   Timer? _telemetryTicker;
   Timer? _secondTimer;
@@ -162,9 +163,10 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   DateTime _clockAnchor = DateTime.now();
 
   String _committedTranscript = '';
+  String _activePartialText = '';
+  int _committedWords = 0;
+  int _activePartialWords = 0;
   int _lastWordCount = 0;
-  int _totalWords = 0;
-  int? _carryOddByte;
   int _virtualElapsedMs = 0;
   bool _pauseCountedForSilence = false;
   bool _disposed = false;
@@ -208,9 +210,10 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     _wordTimestamps.clear();
     _recordedPoints.clear();
     _committedTranscript = '';
+    _activePartialText = '';
+    _committedWords = 0;
+    _activePartialWords = 0;
     _lastWordCount = 0;
-    _totalWords = 0;
-    _carryOddByte = null;
     _firstSpeechTimestamp = null;
     _lastWordTime = null;
     _pauseCountedForSilence = false;
@@ -250,10 +253,13 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     state = state.copyWith(
       permissionDenied: false,
       isInitializingModel: true,
-      statusBannerText: 'Preparing speech model...',
+      clearStatusBanner: true,
     );
 
     try {
+      await _decodeOutcomeSub?.cancel();
+      _decodeOutcomeSub = gateway.decodeOutcomes.listen(_onDecodeOutcome);
+
       await gateway.initializeStreamingRecognizer();
       if (_disposed || !_sessionActive) return;
 
@@ -284,27 +290,27 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
 
   void _onPcmBytes(Uint8List rawBytes) {
     if (_disposed || !_sessionActive || rawBytes.isEmpty) return;
+    _gateway?.feedPcmChunk(rawBytes);
+  }
 
-    final conversion = TelemetryCalculator.convertPcm16ToFloat32(
-      rawBytes,
-      carryByte: _carryOddByte,
-    );
-    _carryOddByte = conversion.trailingOddByte;
-    if (conversion.samples.isEmpty) return;
+  void _onDecodeOutcome(SherpaDecodeOutcome outcome) {
+    if (_disposed || !_sessionActive) return;
 
-    final gateway = ref.read(speechCaptureGatewayProvider);
-    final outcome = gateway.acceptAndDecodeWaveform(conversion.samples);
-    final partialText = outcome.partialText;
+    final whitespace = RegExp(r'\s+');
+    final partialText = outcome.partialText.replaceAll(whitespace, ' ').trim();
+    final committedSegment =
+        outcome.committedSegment.replaceAll(whitespace, ' ').trim();
+    final utteranceText =
+        partialText.isNotEmpty ? partialText : committedSegment;
 
     final now = _now();
     final int currentWordCount =
-        TelemetryCalculator.countSpokenWords(partialText);
+        TelemetryCalculator.countSpokenWords(utteranceText);
     bool wordsAdded = false;
 
     if (currentWordCount > _lastWordCount) {
       final int delta = currentWordCount - _lastWordCount;
       _lastWordCount = currentWordCount;
-      _totalWords += delta;
       _firstSpeechTimestamp ??= now;
       _lastWordTime = now;
       _pauseCountedForSilence = false;
@@ -314,23 +320,52 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       wordsAdded = true;
     }
 
-    final String combinedTranscript = TelemetryCalculator.combineLiveTranscript(
-      committedTranscript: _committedTranscript,
-      partialText: partialText,
-    );
-    final String recentDisplay = partialText.isNotEmpty
-        ? TelemetryCalculator.normalizeRecognizedSegment(
-            partialText,
-            capitalizeFirstLetter: _committedTranscript.isEmpty,
-          )
-        : state.recentTranscript;
+    if (utteranceText.isNotEmpty) {
+      _activePartialText = utteranceText;
+      _activePartialWords = currentWordCount;
+    } else if (!outcome.isEndpoint) {
+      _activePartialText = '';
+      _activePartialWords = 0;
+    }
+
+    String nextLiveTranscript;
+    String recentDisplay;
 
     if (outcome.isEndpoint) {
-      if (partialText.isNotEmpty) {
-        _committedTranscript = combinedTranscript;
+      final segmentToCommit =
+          committedSegment.isNotEmpty ? committedSegment : _activePartialText;
+      if (segmentToCommit.isNotEmpty) {
+        _committedTranscript = TelemetryCalculator.combineLiveTranscript(
+          committedTranscript: _committedTranscript,
+          partialText: segmentToCommit,
+        );
+        _committedWords +=
+            TelemetryCalculator.countSpokenWords(segmentToCommit);
       }
+      nextLiveTranscript = _committedTranscript;
+      recentDisplay = segmentToCommit.isNotEmpty
+          ? TelemetryCalculator.normalizeRecognizedSegment(
+              segmentToCommit,
+              capitalizeFirstLetter: true,
+            )
+          : state.recentTranscript;
+      _activePartialText = '';
+      _activePartialWords = 0;
       _lastWordCount = 0;
+    } else {
+      nextLiveTranscript = TelemetryCalculator.combineLiveTranscript(
+        committedTranscript: _committedTranscript,
+        partialText: _activePartialText,
+      );
+      recentDisplay = _activePartialText.isNotEmpty
+          ? TelemetryCalculator.normalizeRecognizedSegment(
+              _activePartialText,
+              capitalizeFirstLetter: true,
+            )
+          : state.recentTranscript;
     }
+
+    final int resolvedTotalWords = _committedWords + _activePartialWords;
 
     double nextWpm = state.currentWpm;
     bool nextPauseState = state.isIntentionalPause;
@@ -343,17 +378,18 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       nextPauseState = false;
     }
 
-    final bool transcriptChanged = combinedTranscript != state.liveTranscript;
+    final bool wordsCountChanged = resolvedTotalWords != state.totalWords;
+    final bool transcriptChanged = nextLiveTranscript != state.liveTranscript;
     final bool rmsChanged =
-        (conversion.rms - state.voiceRmsLevel).abs() >= 0.015;
+        (outcome.rms - state.voiceRmsLevel).abs() >= 0.015;
 
-    if (wordsAdded || transcriptChanged || rmsChanged) {
+    if (wordsAdded || wordsCountChanged || transcriptChanged || rmsChanged) {
       state = state.copyWith(
         currentWpm: nextWpm,
-        voiceRmsLevel: conversion.rms,
-        totalWords: _totalWords,
+        voiceRmsLevel: outcome.rms,
+        totalWords: resolvedTotalWords,
         isIntentionalPause: nextPauseState,
-        liveTranscript: combinedTranscript,
+        liveTranscript: nextLiveTranscript,
         recentTranscript: recentDisplay,
       );
     }
@@ -443,6 +479,18 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     _sessionActive = false;
     _cancelTimersAndStream();
     _disableWakelock();
+
+    if (_activePartialText.isNotEmpty || _activePartialWords > 0) {
+      _committedTranscript = TelemetryCalculator.combineLiveTranscript(
+        committedTranscript: _committedTranscript,
+        partialText: _activePartialText,
+      );
+      _committedWords += _activePartialWords;
+      _activePartialText = '';
+      _activePartialWords = 0;
+      _lastWordCount = 0;
+    }
+
     final gateway = ref.read(speechCaptureGatewayProvider);
     await gateway.stopRecording();
     await gateway.releaseResources();
@@ -450,6 +498,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       state = state.copyWith(
         isRecording: false,
         isInitializingModel: false,
+        totalWords: _committedWords,
+        liveTranscript: _committedTranscript,
       );
     }
   }
@@ -508,6 +558,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     _secondTimer = null;
     _audioStreamSub?.cancel();
     _audioStreamSub = null;
+    _decodeOutcomeSub?.cancel();
+    _decodeOutcomeSub = null;
   }
 
   void _disposeInternal() {

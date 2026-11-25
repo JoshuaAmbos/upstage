@@ -6,6 +6,7 @@ import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
 import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
 import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
+import 'package:cce106_upstage/features/hud/domain/telemetry_calculator.dart';
 import 'package:cce106_upstage/features/hud/presentation/controllers/telemetry_engine_controller.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/widgets/tachometer_painter.dart';
@@ -56,14 +57,22 @@ class _FakeSherpaGateway implements SpeechCaptureGateway {
   final Completer<void>? recognizerInitCompleter;
   final StreamController<Uint8List> streamController =
       StreamController<Uint8List>.broadcast();
+  final StreamController<SherpaDecodeOutcome> outcomeController =
+      StreamController<SherpaDecodeOutcome>.broadcast();
   final List<SherpaDecodeOutcome> scriptedOutcomes = <SherpaDecodeOutcome>[];
   int totalSamplesAccepted = 0;
+  int? _carryByte;
+  double _prevSample = 0.0;
+  double? _agcGain;
   bool wasReleased = false;
 
   _FakeSherpaGateway({
     this.accessResult = MicrophoneAccessResult.granted,
     this.recognizerInitCompleter,
   });
+
+  @override
+  Stream<SherpaDecodeOutcome> get decodeOutcomes => outcomeController.stream;
 
   @override
   Future<MicrophoneAccessResult> requestMicrophoneAccess() async =>
@@ -80,15 +89,48 @@ class _FakeSherpaGateway implements SpeechCaptureGateway {
   Future<Stream<Uint8List>> startPcmStream() async => streamController.stream;
 
   @override
-  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples) {
-    totalSamplesAccepted += samples.length;
+  void feedPcmChunk(Uint8List pcmBytes) {
+    final conversion = TelemetryCalculator.convertPcm16ToFloat32(
+      pcmBytes,
+      carryByte: _carryByte,
+      previousSample: _prevSample,
+      previousAgcGain: _agcGain,
+    );
+    _carryByte = conversion.trailingOddByte;
+    _prevSample = conversion.trailingSample;
+    _agcGain = conversion.appliedGain;
+    totalSamplesAccepted += conversion.samples.length;
+
+    if (outcomeController.isClosed || conversion.samples.isEmpty) return;
+
+    SherpaDecodeOutcome next;
     if (scriptedOutcomes.isEmpty) {
-      return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
+      next = SherpaDecodeOutcome(
+        partialText: '',
+        isEndpoint: false,
+        rms: conversion.rms,
+      );
+    } else if (scriptedOutcomes.length == 1) {
+      next = scriptedOutcomes.first;
+    } else {
+      next = scriptedOutcomes.removeAt(0);
     }
-    if (scriptedOutcomes.length == 1) {
-      return scriptedOutcomes.first;
-    }
-    return scriptedOutcomes.removeAt(0);
+
+    final committed = next.isEndpoint && next.partialText.isNotEmpty
+        ? TelemetryCalculator.normalizeRecognizedSegment(
+            next.partialText,
+            capitalizeFirstLetter: true,
+          )
+        : next.committedSegment;
+
+    outcomeController.add(
+      SherpaDecodeOutcome(
+        partialText: next.partialText,
+        committedSegment: committed,
+        isEndpoint: next.isEndpoint,
+        rms: conversion.rms,
+      ),
+    );
   }
 
   @override
@@ -99,6 +141,9 @@ class _FakeSherpaGateway implements SpeechCaptureGateway {
     wasReleased = true;
     if (!streamController.isClosed) {
       await streamController.close();
+    }
+    if (!outcomeController.isClosed) {
+      await outcomeController.close();
     }
   }
 
@@ -268,10 +313,11 @@ void main() {
 
     expect(
       find.text(
-        "Good morning everyone welcome today we're streaming real time frames directly in memory with sub quarter second latency for speakers",
+        "Good morning everyone welcome today We're streaming real time frames directly in memory with sub quarter second latency for speakers",
       ),
       findsOneWidget,
     );
+    expect(find.text('20 words'), findsOneWidget);
     expect(find.text('SLOW DOWN'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
@@ -326,10 +372,14 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Preparing speech model...'), findsOneWidget);
+    expect(find.text('Initializing speech engine...'), findsOneWidget);
     initCompleter.complete();
     await tester.pump();
-    expect(find.text('Preparing speech model...'), findsNothing);
+    expect(find.text('Initializing speech engine...'), findsNothing);
+    expect(
+      find.text('Start speaking to see live transcript...'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -374,7 +424,7 @@ void main() {
       ..clear()
       ..add(
         const SherpaDecodeOutcome(
-          partialText: "WE'RE EXCITED TO PRESENT OUR CAPSTONE DEFENSE TODAY",
+          partialText: 'WE ARE EXCITED TO PRESENT OUR CAPSTONE DEFENSE TODAY',
           isEndpoint: true,
         ),
       )

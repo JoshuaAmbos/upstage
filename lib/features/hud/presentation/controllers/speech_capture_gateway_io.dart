@@ -1,48 +1,32 @@
-import 'dart:typed_data';
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
-import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
 import '../../data/sherpa_model_loader.dart';
+import '../../data/sherpa_worker_isolate.dart';
 import 'speech_capture_gateway.dart';
 
 SpeechCaptureGateway createPlatformSpeechCaptureGateway() =>
     DeviceSpeechCaptureGateway();
 
 class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
-  static bool _bindingsInitialized = false;
-
   AudioRecorder? _recorder;
-  sherpa_onnx.OnlineRecognizer? _recognizer;
-  sherpa_onnx.OnlineStream? _onlineStream;
+  SherpaWorkerIsolate? _worker;
+  StreamSubscription<SherpaDecodeOutcome>? _workerOutcomeSub;
+  final StreamController<SherpaDecodeOutcome> _outcomeController =
+      StreamController<SherpaDecodeOutcome>.broadcast();
 
-  bool get _hasActiveNativeSession {
-    final recognizer = _recognizer;
-    final stream = _onlineStream;
-    return _bindingsInitialized &&
-        recognizer != null &&
-        stream != null &&
-        recognizer.ptr.address != 0 &&
-        stream.ptr.address != 0;
-  }
+  @override
+  Stream<SherpaDecodeOutcome> get decodeOutcomes => _outcomeController.stream;
 
-  void _freeNativeRecognizerAndStream() {
-    final stream = _onlineStream;
-    _onlineStream = null;
-    if (_bindingsInitialized && stream != null && stream.ptr.address != 0) {
-      try {
-        stream.free();
-      } catch (_) {}
-    }
+  Future<void> _disposeWorker() async {
+    await _workerOutcomeSub?.cancel();
+    _workerOutcomeSub = null;
 
-    final recognizer = _recognizer;
-    _recognizer = null;
-    if (_bindingsInitialized &&
-        recognizer != null &&
-        recognizer.ptr.address != 0) {
-      try {
-        recognizer.free();
-      } catch (_) {}
+    final worker = _worker;
+    _worker = null;
+    if (worker != null) {
+      await worker.dispose();
     }
   }
 
@@ -75,47 +59,22 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
 
   @override
   Future<void> initializeStreamingRecognizer() async {
-    final modelPaths = await SherpaModelLoader.instance.ensureModelsExtracted();
-
-    if (!_bindingsInitialized) {
-      sherpa_onnx.initBindings();
-      _bindingsInitialized = true;
-    }
-
-    _freeNativeRecognizerAndStream();
-
-    final config = sherpa_onnx.OnlineRecognizerConfig(
-      feat: const sherpa_onnx.FeatureConfig(
-        sampleRate: 16000,
-        featureDim: 80,
-      ),
-      model: sherpa_onnx.OnlineModelConfig(
-        transducer: sherpa_onnx.OnlineTransducerModelConfig(
-          encoder: modelPaths.encoderPath,
-          decoder: modelPaths.decoderPath,
-          joiner: modelPaths.joinerPath,
-        ),
-        tokens: modelPaths.tokensPath,
-        numThreads: 2,
-        provider: 'cpu',
-        debug: false,
-        modelType: '',
-      ),
-      decodingMethod: 'greedy_search',
-      enableEndpoint: true,
-      rule1MinTrailingSilence: 2.4,
-      rule2MinTrailingSilence: 1.2,
-      rule3MinUtteranceLength: 20,
-    );
+    await _disposeWorker();
 
     try {
-      final recognizer = sherpa_onnx.OnlineRecognizer(config);
-      final stream = recognizer.createStream();
-      _recognizer = recognizer;
-      _onlineStream = stream;
-    } catch (e) {
+      final modelPaths =
+          await SherpaModelLoader.instance.ensureModelsExtracted();
+      final worker = SherpaWorkerIsolate();
+      _worker = worker;
+      _workerOutcomeSub = worker.outcomes.listen((outcome) {
+        if (!_outcomeController.isClosed) {
+          _outcomeController.add(outcome);
+        }
+      });
+      await worker.start(modelPaths);
+    } catch (_) {
       SherpaModelLoader.instance.invalidateCache();
-      _freeNativeRecognizerAndStream();
+      await _disposeWorker();
       rethrow;
     }
   }
@@ -128,38 +87,16 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
         encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
         numChannels: 1,
+        androidConfig: AndroidRecordConfig(
+          audioSource: AndroidAudioSource.voiceRecognition,
+        ),
       ),
     );
   }
 
   @override
-  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples) {
-    if (samples.isEmpty || !_hasActiveNativeSession) {
-      return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
-    }
-
-    final recognizer = _recognizer!;
-    final stream = _onlineStream!;
-
-    stream.acceptWaveform(samples: samples, sampleRate: 16000);
-    while (_hasActiveNativeSession && recognizer.isReady(stream)) {
-      recognizer.decode(stream);
-    }
-
-    if (!_hasActiveNativeSession) {
-      return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
-    }
-
-    final partialText = recognizer.getResult(stream).text.trim();
-    final endpointReached = recognizer.isEndpoint(stream);
-    if (endpointReached) {
-      recognizer.reset(stream);
-    }
-
-    return SherpaDecodeOutcome(
-      partialText: partialText,
-      isEndpoint: endpointReached,
-    );
+  void feedPcmChunk(Uint8List pcmBytes) {
+    _worker?.sendPcmChunk(pcmBytes);
   }
 
   @override
@@ -180,7 +117,7 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
         await recorder.dispose();
       } catch (_) {}
     }
-    _freeNativeRecognizerAndStream();
+    await _disposeWorker();
   }
 
   @override

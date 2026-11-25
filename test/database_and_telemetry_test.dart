@@ -2,7 +2,9 @@ import 'dart:typed_data';
 import 'package:cce106_upstage/core/database/db_helper.dart';
 import 'package:cce106_upstage/core/models/target_profile.dart';
 import 'package:cce106_upstage/features/hud/data/sherpa_model_loader.dart';
+import 'package:cce106_upstage/features/hud/data/sherpa_worker_isolate.dart';
 import 'package:cce106_upstage/features/hud/domain/telemetry_calculator.dart';
+import 'package:cce106_upstage/features/hud/presentation/controllers/speech_capture_gateway.dart';
 import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
 import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
@@ -11,6 +13,48 @@ import 'package:cce106_upstage/features/sessions/presentation/providers/session_
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _MockIsolateSherpaSession implements SherpaWorkerSession {
+  int acceptedChunks = 0;
+  int totalSamples = 0;
+  bool decoded = false;
+
+  @override
+  void acceptWaveform(Float32List samples) {
+    acceptedChunks += 1;
+    totalSamples += samples.length;
+    decoded = false;
+  }
+
+  @override
+  bool isReady() => !decoded;
+
+  @override
+  void decode() {
+    decoded = true;
+  }
+
+  @override
+  String currentText() {
+    if (acceptedChunks == 1) {
+      return '  GOOD   MORNING  ';
+    }
+    return 'GOOD MORNING EVERYONE';
+  }
+
+  @override
+  bool isEndpoint() => acceptedChunks >= 2;
+
+  @override
+  void reset() {}
+
+  @override
+  void dispose() {}
+}
+
+SherpaWorkerSession _createMockIsolateSherpaSession(SherpaModelPaths _) {
+  return _MockIsolateSherpaSession();
+}
 
 Future<Database> _createInMemorySqlite() async {
   sqfliteFfiInit();
@@ -150,29 +194,29 @@ void main() {
   });
 
   group('Sherpa Streaming TelemetryCalculator', () {
-    test('SherpaModelLoader invalidates stale cached files on byte-length mismatch',
+    test('SherpaModelLoader invalidates stale int8 cached files when upgraded to fp32',
         () {
       expect(
         SherpaModelLoader.shouldOverwriteCachedModel(
           fileExists: false,
           existingByteLength: 0,
-          bundledAssetByteLength: 42845182,
+          bundledAssetByteLength: 260642850,
         ),
         isTrue,
       );
       expect(
         SherpaModelLoader.shouldOverwriteCachedModel(
           fileExists: true,
-          existingByteLength: 19400128,
-          bundledAssetByteLength: 42845182,
+          existingByteLength: 70108816,
+          bundledAssetByteLength: 260642850,
         ),
         isTrue,
       );
       expect(
         SherpaModelLoader.shouldOverwriteCachedModel(
           fileExists: true,
-          existingByteLength: 42845182,
-          bundledAssetByteLength: 42845182,
+          existingByteLength: 260642850,
+          bundledAssetByteLength: 260642850,
         ),
         isFalse,
       );
@@ -197,6 +241,7 @@ void main() {
       final conv2 = TelemetryCalculator.convertPcm16ToFloat32(
         secondChunk,
         carryByte: conv1.trailingOddByte,
+        previousSample: conv1.trailingSample,
       );
       expect(conv2.samples.length, 2);
       expect(conv2.samples[0], closeTo(0.5, 1e-4));
@@ -204,26 +249,69 @@ void main() {
       expect(conv2.trailingOddByte, isNull);
     });
 
-    test('Formats BPE uppercase segments, combines utterances, and counts contractions',
+    test('Applies desk-distance AGC (capped at 4.5x) and first-order pre-emphasis across chunks',
+        () {
+      final silenceBytes = ByteData(4)
+        ..setInt16(0, 200, Endian.little)
+        ..setInt16(2, -200, Endian.little);
+      final silenceConv = TelemetryCalculator.convertPcm16ToFloat32(
+        silenceBytes.buffer.asUint8List(),
+      );
+      expect(silenceConv.appliedGain, 1.0);
+
+      final quietSpeechBytes = ByteData(4)
+        ..setInt16(0, 3000, Endian.little)
+        ..setInt16(2, -3000, Endian.little);
+      final quietConv = TelemetryCalculator.convertPcm16ToFloat32(
+        quietSpeechBytes.buffer.asUint8List(),
+      );
+      expect(quietConv.appliedGain, 4.5);
+      final double boostedX = (3000 / 32768.0) * 4.5;
+      expect(quietConv.samples[0], closeTo(boostedX, 1e-4));
+      expect(
+        quietConv.samples[1],
+        closeTo((-boostedX - 0.95 * boostedX).clamp(-1.0, 1.0), 1e-4),
+      );
+      expect(quietConv.trailingSample, closeTo(-boostedX, 1e-4));
+
+      final nextChunkBytes = ByteData(2)..setInt16(0, 3000, Endian.little);
+      final nextConv = TelemetryCalculator.convertPcm16ToFloat32(
+        nextChunkBytes.buffer.asUint8List(),
+        previousSample: quietConv.trailingSample,
+        previousAgcGain: quietConv.appliedGain,
+      );
+      expect(
+        nextConv.samples[0],
+        closeTo((boostedX - 0.95 * quietConv.trailingSample).clamp(-1.0, 1.0), 1e-4),
+      );
+    });
+
+    test('Counts whole whitespace-delimited words strictly and capitalizes each utterance',
         () {
       expect(
         TelemetryCalculator.countSpokenWords("WE'RE READY DON'T WORRY IT'S LIVE"),
-        9,
+        6,
+      );
+      expect(
+        TelemetryCalculator.countSpokenWords(
+          'PRESENTATION ARCHITECTURE MICROSERVICES',
+        ),
+        3,
       );
 
       final committed = TelemetryCalculator.combineLiveTranscript(
         committedTranscript: '',
-        partialText: "GOOD MORNING EVERYONE I'M THRILLED",
+        partialText: "  GOOD   MORNING   EVERYONE I'M THRILLED  ",
       );
       expect(committed, "Good morning everyone I'm thrilled");
 
       final combined = TelemetryCalculator.combineLiveTranscript(
         committedTranscript: committed,
-        partialText: "WE'RE SHARING OUR RESEARCH TODAY",
+        partialText: "  WE'RE   SHARING OUR RESEARCH TODAY ",
       );
       expect(
         combined,
-        "Good morning everyone I'm thrilled we're sharing our research today",
+        "Good morning everyone I'm thrilled We're sharing our research today",
       );
     });
 
@@ -264,6 +352,54 @@ void main() {
         firstSpeechTimestamp: t0,
       );
       expect(expiredWpm, 0.0);
+    });
+
+    test(
+        'SherpaWorkerIsolate transfers PCM via TransferableTypedData, decodes off-main-thread, and disposes cleanly',
+        () async {
+      final worker = SherpaWorkerIsolate(
+        sessionFactory: _createMockIsolateSherpaSession,
+      );
+      addTearDown(worker.dispose);
+
+      await worker.start(
+        const SherpaModelPaths(
+          encoderPath: '/tmp/encoder.onnx',
+          decoderPath: '/tmp/decoder.onnx',
+          joinerPath: '/tmp/joiner.onnx',
+          tokensPath: '/tmp/tokens.txt',
+        ),
+      );
+      expect(worker.isReady, isTrue);
+
+      final received = <SherpaDecodeOutcome>[];
+      final sub = worker.outcomes.listen(received.add);
+      addTearDown(sub.cancel);
+
+      final chunk1 = ByteData(5)
+        ..setInt16(0, 3500, Endian.little)
+        ..setInt16(2, -3500, Endian.little);
+      worker.sendPcmChunk(chunk1.buffer.asUint8List());
+
+      final chunk2 = ByteData(5)
+        ..setInt16(1, 3500, Endian.little)
+        ..setInt16(3, -3500, Endian.little);
+      worker.sendPcmChunk(chunk2.buffer.asUint8List());
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(received.length, 2);
+      expect(received[0].partialText, 'GOOD MORNING');
+      expect(received[0].committedSegment, isEmpty);
+      expect(received[0].isEndpoint, isFalse);
+      expect(received[0].rms, greaterThan(0.0));
+
+      expect(received[1].partialText, 'GOOD MORNING EVERYONE');
+      expect(received[1].committedSegment, 'Good morning everyone');
+      expect(received[1].isEndpoint, isTrue);
+
+      await worker.dispose();
+      expect(worker.isReady, isFalse);
     });
   });
 }

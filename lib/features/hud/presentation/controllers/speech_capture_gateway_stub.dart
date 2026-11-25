@@ -7,6 +7,10 @@ SpeechCaptureGateway createPlatformSpeechCaptureGateway() =>
 
 class WebFallbackSpeechCaptureGateway implements SpeechCaptureGateway {
   @override
+  Stream<SherpaDecodeOutcome> get decodeOutcomes =>
+      const Stream<SherpaDecodeOutcome>.empty();
+
+  @override
   Future<MicrophoneAccessResult> requestMicrophoneAccess() async {
     return MicrophoneAccessResult.unavailableInEnvironment;
   }
@@ -20,9 +24,7 @@ class WebFallbackSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples) {
-    return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
-  }
+  void feedPcmChunk(Uint8List pcmBytes) {}
 
   @override
   Future<void> stopRecording() async {}
