@@ -1,25 +1,21 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  // DARK MODE (default)
   static const Color darkLevelMinus1 = Color(0xFF05070B);
   static const Color darkLevel0 = Color(0xFF000000);
   static const Color darkLevel1 = Color(0xFF161B26);
   static const Color darkLevel2 = Color(0xFF1E293B);
   static const Color darkLevel3 = Color(0xFF283548);
 
-  // LIGHT MODE
   static const Color lightLevelMinus1 = Color(0xFFE2E8F0);
   static const Color lightLevel0 = Color(0xFFF8FAFC);
   static const Color lightLevel1 = Color(0xFFFFFFFF);
   static const Color lightLevel2 = Color(0xFFF1F5F9);
   static const Color lightLevel3 = Color(0xFFFFFFFF);
 
-  // ACCENTS (buttons, tabs, chart lines)
   static const Color brandPrimary = Color(0xFF6366F1);
   static const Color brandSecondary = Color(0xFF818CF8);
 
-  // BUTTON TOKENS — DARK MODE
   static const Color darkButtonPrimaryBg = brandPrimary;
   static const Color darkButtonPrimaryFg = Color(0xFFFFFFFF);
   static const Color darkButtonSecondaryBg = darkLevel2;
@@ -28,7 +24,6 @@ class AppColors {
   static const Color darkButtonDisabledBg = Color(0xFF1E293B);
   static const Color darkButtonDisabledFg = Color(0xFF64748B);
 
-  // BUTTON TOKENS — LIGHT MODE
   static const Color lightButtonPrimaryBg = brandPrimary;
   static const Color lightButtonPrimaryFg = Color(0xFFFFFFFF);
   static const Color lightButtonSecondaryBg = lightLevel2;
@@ -37,8 +32,121 @@ class AppColors {
   static const Color lightButtonDisabledBg = Color(0xFFE2E8F0);
   static const Color lightButtonDisabledFg = Color(0xFF94A3B8);
 
-  // TELEMETRY & PACING STATES (reserved for live speech feedback)
-  static const Color paceSlowBlue = Color(0xFF38BDF8); // < 110 WPM (Dragging)
-  static const Color paceTargetGreen = Color(0xFF22C55E); // 130–155 WPM & Intentional Pause
-  static const Color paceRushRed = Color(0xFFEF4444); // > 170 WPM (Rushing Alert)
+  static const Color mutedSlateDark = Color(0xFF94A3B8);
+  static const Color darkSlateLight = Color(0xFF334155);
+  static const Color textPrimaryDark = Color(0xFFF8FAFC);
+  static const Color textPrimaryLight = Color(0xFF0F172A);
+
+  static const Color neutralPlaceholder = Color(0xFFA1A1AA);
+
+  static const Color paceSlowBlue = Color(0xFF38BDF8);
+  static const Color paceTargetGreen = Color(0xFF22C55E);
+  static const Color paceRushRed = Color(0xFFEF4444);
+}
+
+@immutable
+class UpstageColors extends ThemeExtension<UpstageColors> {
+  final Color surfaceLevel0;
+  final Color surfaceLevel1;
+  final Color surfaceLevel2;
+  final Color textPrimary;
+  final Color textMuted;
+  final Color placeholder;
+  final Color brandPrimary;
+  final Color paceSlow;
+  final Color paceTarget;
+  final Color paceRush;
+
+  const UpstageColors({
+    required this.surfaceLevel0,
+    required this.surfaceLevel1,
+    required this.surfaceLevel2,
+    required this.textPrimary,
+    required this.textMuted,
+    required this.placeholder,
+    required this.brandPrimary,
+    required this.paceSlow,
+    required this.paceTarget,
+    required this.paceRush,
+  });
+
+  static const UpstageColors dark = UpstageColors(
+    surfaceLevel0: AppColors.darkLevel0,
+    surfaceLevel1: AppColors.darkLevel1,
+    surfaceLevel2: AppColors.darkLevel2,
+    textPrimary: AppColors.textPrimaryDark,
+    textMuted: AppColors.mutedSlateDark,
+    placeholder: AppColors.darkLevel2,
+    brandPrimary: AppColors.brandPrimary,
+    paceSlow: AppColors.paceSlowBlue,
+    paceTarget: AppColors.paceTargetGreen,
+    paceRush: AppColors.paceRushRed,
+  );
+
+  static const UpstageColors light = UpstageColors(
+    surfaceLevel0: AppColors.lightLevel0,
+    surfaceLevel1: AppColors.lightLevel1,
+    surfaceLevel2: AppColors.lightLevel2,
+    textPrimary: AppColors.textPrimaryLight,
+    textMuted: AppColors.darkSlateLight,
+    placeholder: AppColors.neutralPlaceholder,
+    brandPrimary: AppColors.brandPrimary,
+    paceSlow: AppColors.paceSlowBlue,
+    paceTarget: AppColors.paceTargetGreen,
+    paceRush: AppColors.paceRushRed,
+  );
+
+  @override
+  UpstageColors copyWith({
+    Color? surfaceLevel0,
+    Color? surfaceLevel1,
+    Color? surfaceLevel2,
+    Color? textPrimary,
+    Color? textMuted,
+    Color? placeholder,
+    Color? brandPrimary,
+    Color? paceSlow,
+    Color? paceTarget,
+    Color? paceRush,
+  }) {
+    return UpstageColors(
+      surfaceLevel0: surfaceLevel0 ?? this.surfaceLevel0,
+      surfaceLevel1: surfaceLevel1 ?? this.surfaceLevel1,
+      surfaceLevel2: surfaceLevel2 ?? this.surfaceLevel2,
+      textPrimary: textPrimary ?? this.textPrimary,
+      textMuted: textMuted ?? this.textMuted,
+      placeholder: placeholder ?? this.placeholder,
+      brandPrimary: brandPrimary ?? this.brandPrimary,
+      paceSlow: paceSlow ?? this.paceSlow,
+      paceTarget: paceTarget ?? this.paceTarget,
+      paceRush: paceRush ?? this.paceRush,
+    );
+  }
+
+  @override
+  UpstageColors lerp(covariant ThemeExtension<UpstageColors>? other, double t) {
+    if (other is! UpstageColors) return this;
+    return UpstageColors(
+      surfaceLevel0: Color.lerp(surfaceLevel0, other.surfaceLevel0, t)!,
+      surfaceLevel1: Color.lerp(surfaceLevel1, other.surfaceLevel1, t)!,
+      surfaceLevel2: Color.lerp(surfaceLevel2, other.surfaceLevel2, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      placeholder: Color.lerp(placeholder, other.placeholder, t)!,
+      brandPrimary: Color.lerp(brandPrimary, other.brandPrimary, t)!,
+      paceSlow: Color.lerp(paceSlow, other.paceSlow, t)!,
+      paceTarget: Color.lerp(paceTarget, other.paceTarget, t)!,
+      paceRush: Color.lerp(paceRush, other.paceRush, t)!,
+    );
+  }
+}
+
+extension UpstageColorsContext on BuildContext {
+  UpstageColors get colors {
+    final theme = Theme.of(this);
+    return theme.extension<UpstageColors>() ??
+        (theme.brightness == Brightness.dark
+            ? UpstageColors.dark
+            : UpstageColors.light);
+  }
 }

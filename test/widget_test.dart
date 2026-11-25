@@ -1,30 +1,86 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:cce106_upstage/core/theme/app_theme.dart';
+import 'package:cce106_upstage/core/theme/hud_colors.dart';
+import 'package:cce106_upstage/main.dart';
+import 'package:cce106_upstage/screens/get_started_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cce106_upstage/main.dart';
-
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('GetStartedScreen renders all core elements in light mode',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    bool startedTapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: GetStartedScreen(
+          onGetStarted: () {
+            startedTapped = true;
+          },
+        ),
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, AppColors.lightLevel0);
+    expect(find.textContaining('Your Speech,'), findsOneWidget);
+    expect(find.textContaining('improved.'), findsOneWidget);
+    expect(find.text('Never rush a great point again.'), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
+
+    await tester.tap(find.text('Get Started'));
     await tester.pump();
+    expect(startedTapped, isTrue);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('GetStartedScreen applies dark theme tokens and custom logo',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const GetStartedScreen(
+          logo: Icon(Icons.mic, key: Key('custom_logo')),
+        ),
+      ),
+    );
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, AppColors.darkLevel0);
+    expect(find.byKey(const Key('custom_logo')), findsOneWidget);
+  });
+
+  testWidgets('GetStartedScreen scrolls without overflow on compact heights',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 420);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const GetStartedScreen(),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Get Started'), findsOneWidget);
+  });
+
+  testWidgets('UpstageApp smoke test loads GetStartedScreen as initial home',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(const UpstageApp());
+    expect(find.byType(GetStartedScreen), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
   });
 }
