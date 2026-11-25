@@ -36,6 +36,8 @@ class AppColors {
   static const Color darkSlateLight = Color(0xFF334155);
   static const Color textPrimaryDark = Color(0xFFF8FAFC);
   static const Color textPrimaryLight = Color(0xFF0F172A);
+  static const Color textSecondaryLight = Color(0xFF1E293B);
+  static const Color textLabelDark = Color(0xFFCBD5E1);
 
   static const Color neutralPlaceholder = Color(0xFFA1A1AA);
 
@@ -49,8 +51,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
   final Color surfaceLevel0;
   final Color surfaceLevel1;
   final Color surfaceLevel2;
+  final Color textHeading;
   final Color textPrimary;
+  final Color textSecondary;
   final Color textMuted;
+  final Color textLabel;
+  final Color textHint;
+  final Color inputBorder;
   final Color placeholder;
   final Color brandPrimary;
   final Color paceSlow;
@@ -61,8 +68,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     required this.surfaceLevel0,
     required this.surfaceLevel1,
     required this.surfaceLevel2,
+    required this.textHeading,
     required this.textPrimary,
+    required this.textSecondary,
     required this.textMuted,
+    required this.textLabel,
+    required this.textHint,
+    required this.inputBorder,
     required this.placeholder,
     required this.brandPrimary,
     required this.paceSlow,
@@ -74,8 +86,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     surfaceLevel0: AppColors.darkLevel0,
     surfaceLevel1: AppColors.darkLevel1,
     surfaceLevel2: AppColors.darkLevel2,
+    textHeading: Colors.white,
     textPrimary: AppColors.textPrimaryDark,
+    textSecondary: AppColors.mutedSlateDark,
     textMuted: AppColors.mutedSlateDark,
+    textLabel: AppColors.textLabelDark,
+    textHint: AppColors.mutedSlateDark,
+    inputBorder: AppColors.darkButtonBorder,
     placeholder: AppColors.darkLevel2,
     brandPrimary: AppColors.brandPrimary,
     paceSlow: AppColors.paceSlowBlue,
@@ -87,8 +104,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     surfaceLevel0: AppColors.lightLevel0,
     surfaceLevel1: AppColors.lightLevel1,
     surfaceLevel2: AppColors.lightLevel2,
+    textHeading: AppColors.textPrimaryLight,
     textPrimary: AppColors.textPrimaryLight,
+    textSecondary: AppColors.textSecondaryLight,
     textMuted: AppColors.darkSlateLight,
+    textLabel: AppColors.textPrimaryLight,
+    textHint: AppColors.mutedSlateDark,
+    inputBorder: AppColors.lightButtonBorder,
     placeholder: AppColors.neutralPlaceholder,
     brandPrimary: AppColors.brandPrimary,
     paceSlow: AppColors.paceSlowBlue,
@@ -101,8 +123,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     Color? surfaceLevel0,
     Color? surfaceLevel1,
     Color? surfaceLevel2,
+    Color? textHeading,
     Color? textPrimary,
+    Color? textSecondary,
     Color? textMuted,
+    Color? textLabel,
+    Color? textHint,
+    Color? inputBorder,
     Color? placeholder,
     Color? brandPrimary,
     Color? paceSlow,
@@ -113,8 +140,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
       surfaceLevel0: surfaceLevel0 ?? this.surfaceLevel0,
       surfaceLevel1: surfaceLevel1 ?? this.surfaceLevel1,
       surfaceLevel2: surfaceLevel2 ?? this.surfaceLevel2,
+      textHeading: textHeading ?? this.textHeading,
       textPrimary: textPrimary ?? this.textPrimary,
+      textSecondary: textSecondary ?? this.textSecondary,
       textMuted: textMuted ?? this.textMuted,
+      textLabel: textLabel ?? this.textLabel,
+      textHint: textHint ?? this.textHint,
+      inputBorder: inputBorder ?? this.inputBorder,
       placeholder: placeholder ?? this.placeholder,
       brandPrimary: brandPrimary ?? this.brandPrimary,
       paceSlow: paceSlow ?? this.paceSlow,
@@ -130,8 +162,13 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
       surfaceLevel0: Color.lerp(surfaceLevel0, other.surfaceLevel0, t)!,
       surfaceLevel1: Color.lerp(surfaceLevel1, other.surfaceLevel1, t)!,
       surfaceLevel2: Color.lerp(surfaceLevel2, other.surfaceLevel2, t)!,
+      textHeading: Color.lerp(textHeading, other.textHeading, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      textLabel: Color.lerp(textLabel, other.textLabel, t)!,
+      textHint: Color.lerp(textHint, other.textHint, t)!,
+      inputBorder: Color.lerp(inputBorder, other.inputBorder, t)!,
       placeholder: Color.lerp(placeholder, other.placeholder, t)!,
       brandPrimary: Color.lerp(brandPrimary, other.brandPrimary, t)!,
       paceSlow: Color.lerp(paceSlow, other.paceSlow, t)!,

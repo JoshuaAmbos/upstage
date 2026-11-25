@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 import 'hud_colors.dart';
 
 class AppTheme {
+  static OutlineInputBorder _inputBorder(Color color, {double width = 1}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
   static ThemeData _buildTheme({
     required Brightness brightness,
     required Color scaffoldBackgroundColor,
@@ -21,6 +28,26 @@ class AppTheme {
       scaffoldBackgroundColor: scaffoldBackgroundColor,
       colorScheme: colorScheme,
       extensions: [colorsExtension],
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colorsExtension.surfaceLevel1,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        hintStyle: TextStyle(
+          fontSize: 15,
+          color: colorsExtension.textHint,
+        ),
+        errorStyle: TextStyle(
+          color: colorsExtension.paceRush,
+        ),
+        border: _inputBorder(colorsExtension.inputBorder),
+        enabledBorder: _inputBorder(colorsExtension.inputBorder),
+        focusedBorder: _inputBorder(colorsExtension.brandPrimary, width: 1.5),
+        errorBorder: _inputBorder(colorsExtension.paceRush),
+        focusedErrorBorder: _inputBorder(colorsExtension.paceRush, width: 1.5),
+      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryButtonBg,
@@ -61,6 +88,7 @@ class AppTheme {
           primary: AppColors.brandPrimary,
           secondary: AppColors.brandSecondary,
           surface: AppColors.darkLevel1,
+          error: AppColors.paceRushRed,
         ),
         primaryButtonBg: AppColors.darkButtonPrimaryBg,
         primaryButtonFg: AppColors.darkButtonPrimaryFg,
@@ -79,6 +107,7 @@ class AppTheme {
           primary: AppColors.brandPrimary,
           secondary: AppColors.brandSecondary,
           surface: AppColors.lightLevel1,
+          error: AppColors.paceRushRed,
         ),
         primaryButtonBg: AppColors.lightButtonPrimaryBg,
         primaryButtonFg: AppColors.lightButtonPrimaryFg,

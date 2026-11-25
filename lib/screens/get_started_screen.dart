@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/constants/app_assets.dart';
 import '../core/theme/hud_colors.dart';
+import 'what_is_your_name_screen.dart';
 
 class GetStartedScreen extends StatelessWidget {
   final VoidCallback? onGetStarted;
@@ -106,7 +107,15 @@ class GetStartedScreen extends StatelessWidget {
                             width: double.infinity,
                             height: 52,
                             child: ElevatedButton(
-                              onPressed: onGetStarted ?? () {},
+                              onPressed: onGetStarted ??
+                                  () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            const WhatIsYourNameScreen(),
+                                      ),
+                                    );
+                                  },
                               child: const Text('Get Started'),
                             ),
                           ),
