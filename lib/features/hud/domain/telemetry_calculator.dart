@@ -7,15 +7,13 @@ class PcmVoiceMetrics {
   final double overallRms;
   final double peakFrameRms;
   final bool hasSpeech;
-  final double firstVoicedFraction;
-  final double lastVoicedFraction;
+  final int trailingSilenceMs;
 
   const PcmVoiceMetrics({
     required this.overallRms,
     required this.peakFrameRms,
     required this.hasSpeech,
-    required this.firstVoicedFraction,
-    required this.lastVoicedFraction,
+    required this.trailingSilenceMs,
   });
 }
 
@@ -26,6 +24,16 @@ class VoicePauseEvaluation {
   const VoicePauseEvaluation({
     required this.isIntentionalPause,
     required this.didIncrementPause,
+  });
+}
+
+class CleanedChunkTranscript {
+  final String text;
+  final int spokenWordCount;
+
+  const CleanedChunkTranscript({
+    required this.text,
+    required this.spokenWordCount,
   });
 }
 
@@ -42,19 +50,27 @@ class ComputedSessionStats {
 class TelemetryCalculator {
   static const int sampleRateHz = 16000;
   static const int bytesPerSample = 2;
+  static const int bytesPer100Ms = 3200;
+
+  static const Duration chunkDuration = Duration(milliseconds: 2500);
   static const Duration slidingWindowDuration = Duration(milliseconds: 7000);
-  static const Duration chunkDuration = Duration(milliseconds: 2200);
-  static const double minAdaptiveWindowSeconds = 2.5;
+  static const double minAdaptiveWindowSeconds = 2.0;
   static const double maxAdaptiveWindowSeconds = 7.0;
-  static const double emaAlpha = 0.25;
+  static const int sentencePauseTriggerMs = 1000;
+
   static const double speechRmsThreshold = 0.012;
   static const int minIntentionalPauseMs = 2000;
   static const int maxIntentionalPauseMs = 3500;
 
   static final RegExp _hallucinationTagPattern = RegExp(r'\[.*?\]|\(.*?\)');
   static final RegExp _musicSymbolPattern = RegExp(r'[♪♫]+');
-  static final RegExp _whitespaceSplitPattern = RegExp(r'\s+');
-  static final RegExp _wordCharPattern = RegExp(r'[A-Za-z0-9]');
+  static final RegExp _whitespacePattern = RegExp(r'\s+');
+  static final RegExp _wordTokenPattern = RegExp(r"[a-zA-Z0-9']+");
+  static final RegExp _alphanumericCharPattern = RegExp(r'[a-zA-Z0-9]');
+  static final RegExp _contractionPattern = RegExp(r"[a-zA-Z]+'[a-zA-Z]+");
+  static final RegExp _trailingPeriodsPattern = RegExp(r'\.+$');
+  static final RegExp _sentenceEndingPattern = RegExp(r'[.?!]\s*$');
+  static final RegExp _firstLetterPattern = RegExp(r'[A-Za-z]');
 
   static const Set<String> _lowEnergyHallucinations = {
     'you',
@@ -65,10 +81,11 @@ class TelemetryCalculator {
   };
 
   static double computePcm16Rms(Uint8List pcmBytes) {
-    final int sampleCount = pcmBytes.length ~/ bytesPerSample;
+    final int alignedBytes = pcmBytes.length & ~1;
+    final int sampleCount = alignedBytes ~/ bytesPerSample;
     if (sampleCount <= 0) return 0.0;
 
-    final byteData = ByteData.sublistView(pcmBytes);
+    final byteData = ByteData.sublistView(pcmBytes, 0, alignedBytes);
     double sumSquares = 0.0;
     for (int i = 0; i < sampleCount; i++) {
       final int sample = byteData.getInt16(i * bytesPerSample, Endian.little);
@@ -82,25 +99,25 @@ class TelemetryCalculator {
     Uint8List pcmBytes, {
     double threshold = speechRmsThreshold,
   }) {
-    final int totalSamples = pcmBytes.length ~/ bytesPerSample;
+    final int alignedBytes = pcmBytes.length & ~1;
+    final int totalSamples = alignedBytes ~/ bytesPerSample;
     if (totalSamples <= 0) {
       return const PcmVoiceMetrics(
         overallRms: 0.0,
         peakFrameRms: 0.0,
         hasSpeech: false,
-        firstVoicedFraction: 0.0,
-        lastVoicedFraction: 1.0,
+        trailingSilenceMs: 0,
       );
     }
 
     const int frameSamples = 1600;
     final int frameCount = math.max(1, (totalSamples / frameSamples).ceil());
-    final byteData = ByteData.sublistView(pcmBytes);
+    final byteData = ByteData.sublistView(pcmBytes, 0, alignedBytes);
 
     double totalSumSquares = 0.0;
     double peakFrameRms = 0.0;
-    int? firstVoicedFrame;
-    int? lastVoicedFrame;
+    bool anyVoicedFrame = false;
+    int trailingSilentFrames = 0;
 
     for (int f = 0; f < frameCount; f++) {
       final int startSample = f * frameSamples;
@@ -121,27 +138,21 @@ class TelemetryCalculator {
         peakFrameRms = frameRms;
       }
       if (frameRms >= threshold) {
-        firstVoicedFrame ??= f;
-        lastVoicedFrame = f;
+        anyVoicedFrame = true;
+        trailingSilentFrames = 0;
+      } else {
+        trailingSilentFrames += 1;
       }
     }
 
     final double overallRms = math.sqrt(totalSumSquares / totalSamples);
-    final bool hasSpeech =
-        firstVoicedFrame != null || overallRms >= threshold;
-
-    final double startFraction =
-        firstVoicedFrame != null ? (firstVoicedFrame / frameCount) : 0.0;
-    final double endFraction = lastVoicedFrame != null
-        ? ((lastVoicedFrame + 1) / frameCount).clamp(startFraction + 0.05, 1.0)
-        : 1.0;
+    final bool hasSpeech = anyVoicedFrame || overallRms >= threshold;
 
     return PcmVoiceMetrics(
       overallRms: overallRms,
       peakFrameRms: peakFrameRms,
       hasSpeech: hasSpeech,
-      firstVoicedFraction: startFraction.clamp(0.0, 0.95),
-      lastVoicedFraction: endFraction.clamp(0.05, 1.0),
+      trailingSilenceMs: trailingSilentFrames * 100,
     );
   }
 
@@ -151,7 +162,7 @@ class TelemetryCalculator {
     int numChannels = 1,
     int bitsPerSample = 16,
   }) {
-    final int dataLength = pcmBytes.length;
+    final int alignedLength = pcmBytes.length & ~1;
     final int byteRate = sampleRate * numChannels * (bitsPerSample ~/ 8);
     final int blockAlign = numChannels * (bitsPerSample ~/ 8);
 
@@ -168,7 +179,7 @@ class TelemetryCalculator {
       header.setUint8(36 + i, data[i]);
     }
 
-    header.setUint32(4, 36 + dataLength, Endian.little);
+    header.setUint32(4, 36 + alignedLength, Endian.little);
     header.setUint32(16, 16, Endian.little);
     header.setUint16(20, 1, Endian.little);
     header.setUint16(22, numChannels, Endian.little);
@@ -176,85 +187,138 @@ class TelemetryCalculator {
     header.setUint32(28, byteRate, Endian.little);
     header.setUint16(32, blockAlign, Endian.little);
     header.setUint16(34, bitsPerSample, Endian.little);
-    header.setUint32(40, dataLength, Endian.little);
+    header.setUint32(40, alignedLength, Endian.little);
 
-    final wav = Uint8List(44 + dataLength);
+    final wav = Uint8List(44 + alignedLength);
     wav.setRange(0, 44, header.buffer.asUint8List());
-    wav.setRange(44, 44 + dataLength, pcmBytes);
+    wav.setRange(44, 44 + alignedLength, pcmBytes);
     return wav;
   }
 
-  static String stripHallucinationTags(String rawTranscript) {
-    return rawTranscript
+  static String _normalizeApostrophes(String input) {
+    return input.replaceAll('’', "'").replaceAll('‘', "'");
+  }
+
+  static String stripNoiseTags(String rawTranscript) {
+    return _normalizeApostrophes(rawTranscript)
         .replaceAll(_hallucinationTagPattern, ' ')
         .replaceAll(_musicSymbolPattern, ' ')
-        .replaceAll(_whitespaceSplitPattern, ' ')
+        .replaceAll(_whitespacePattern, ' ')
         .trim();
   }
 
-  static List<String> extractSpokenWords(
-    String rawTranscript, {
+  static int countSpokenWords(String text) {
+    final cleaned = stripNoiseTags(text);
+    if (cleaned.isEmpty) return 0;
+
+    int count = 0;
+    for (final match in _wordTokenPattern.allMatches(cleaned)) {
+      final token = match.group(0)!.replaceAll(RegExp(r"^'+|'+$"), '');
+      if (token.isEmpty || !_alphanumericCharPattern.hasMatch(token)) {
+        continue;
+      }
+      if (_contractionPattern.hasMatch(token)) {
+        count += 2;
+      } else {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  static CleanedChunkTranscript cleanChunkTranscript({
+    required String rawTranscript,
+    required int trailingSilenceMs,
     double? chunkPeakRms,
   }) {
-    final cleaned = stripHallucinationTags(rawTranscript);
-    if (cleaned.isEmpty) return const [];
-
-    final tokens = cleaned
-        .split(_whitespaceSplitPattern)
-        .where((token) => _wordCharPattern.hasMatch(token))
-        .toList();
-    if (tokens.isEmpty) return const [];
+    String cleaned = stripNoiseTags(rawTranscript);
+    if (cleaned.isEmpty) {
+      return const CleanedChunkTranscript(text: '', spokenWordCount: 0);
+    }
 
     if (chunkPeakRms != null && chunkPeakRms < speechRmsThreshold * 1.6) {
-      final normalizedPhrase = tokens
-          .map((w) => w.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), ''))
-          .where((w) => w.isNotEmpty)
-          .join(' ');
-      if (_lowEnergyHallucinations.contains(normalizedPhrase)) {
-        return const [];
+      final normalized = cleaned
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
+          .replaceAll(_whitespacePattern, ' ')
+          .trim();
+      if (_lowEnergyHallucinations.contains(normalized)) {
+        return const CleanedChunkTranscript(text: '', spokenWordCount: 0);
       }
     }
 
-    return tokens;
+    if (trailingSilenceMs < sentencePauseTriggerMs) {
+      cleaned = cleaned.replaceFirst(_trailingPeriodsPattern, '').trimRight();
+    }
+
+    final int wordCount = countSpokenWords(cleaned);
+    if (wordCount <= 0) {
+      return const CleanedChunkTranscript(text: '', spokenWordCount: 0);
+    }
+
+    return CleanedChunkTranscript(
+      text: cleaned,
+      spokenWordCount: wordCount,
+    );
   }
 
-  static String cleanDisplayPhrase(
-    String rawTranscript, {
-    double? chunkPeakRms,
+  static String appendChunkToTranscript({
+    required String existingTranscript,
+    required String newChunkText,
   }) {
-    final words = extractSpokenWords(rawTranscript, chunkPeakRms: chunkPeakRms);
-    if (words.isEmpty) return '';
-    return words.join(' ');
+    final trimmedChunk = newChunkText.trim();
+    if (trimmedChunk.isEmpty) return existingTranscript;
+
+    final trimmedExisting = existingTranscript.trimRight();
+    if (trimmedExisting.isEmpty) {
+      return trimmedChunk;
+    }
+
+    final bool previousEndedSentence =
+        _sentenceEndingPattern.hasMatch(trimmedExisting);
+    String formattedChunk = trimmedChunk;
+
+    if (!previousEndedSentence) {
+      final firstLetterMatch = _firstLetterPattern.firstMatch(formattedChunk);
+      if (firstLetterMatch != null) {
+        final idx = firstLetterMatch.start;
+        formattedChunk = formattedChunk.substring(0, idx) +
+            formattedChunk[idx].toLowerCase() +
+            formattedChunk.substring(idx + 1);
+      }
+    }
+
+    return '$trimmedExisting $formattedChunk';
   }
 
   static List<DateTime> distributeWordTimestamps({
     required int wordCount,
-    required DateTime chunkStart,
-    required DateTime chunkEnd,
-    double firstVoicedFraction = 0.0,
-    double lastVoicedFraction = 1.0,
+    required DateTime chunkStartTime,
+    required DateTime chunkEndTime,
+    int trailingSilenceMs = 0,
   }) {
     if (wordCount <= 0) return const [];
-    final int chunkMicros =
-        math.max(100000, chunkEnd.difference(chunkStart).inMicroseconds);
-    final double clampedStart = firstVoicedFraction.clamp(0.0, 0.95);
-    final double clampedEnd =
-        lastVoicedFraction.clamp(clampedStart + 0.05, 1.0);
 
-    final DateTime voicedStart = chunkStart.add(
-      Duration(microseconds: (chunkMicros * clampedStart).round()),
+    final DateTime adjustedEnd = trailingSilenceMs > 0
+        ? chunkEndTime.subtract(Duration(milliseconds: trailingSilenceMs))
+        : chunkEndTime;
+    final DateTime effectiveEnd = adjustedEnd.isAfter(chunkStartTime)
+        ? adjustedEnd
+        : chunkEndTime;
+
+    final int spanMicros = math.max(
+      100000,
+      effectiveEnd.difference(chunkStartTime).inMicroseconds,
     );
-    final int voicedSpanMicros =
-        math.max(50000, (chunkMicros * (clampedEnd - clampedStart)).round());
 
     return List<DateTime>.generate(wordCount, (index) {
       final double progress = (index + 0.5) / wordCount;
-      final int offsetMicros = (voicedSpanMicros * progress).round();
-      return voicedStart.add(Duration(microseconds: offsetMicros));
+      final int offsetMicros = (spanMicros * progress).round();
+      return chunkStartTime.add(Duration(microseconds: offsetMicros));
     });
   }
 
-  static double computeAdaptiveRawWpm({
+  static double computeWindowedWpm({
     required List<DateTime> wordTimestamps,
     required DateTime now,
     required DateTime? firstSpeechTimestamp,
@@ -266,26 +330,13 @@ class TelemetryCalculator {
       return 0.0;
     }
 
-    final double activeSeconds =
+    final double activeSpeechSeconds =
         now.difference(firstSpeechTimestamp).inMilliseconds / 1000.0;
-    final double effectiveWindow = activeSeconds.clamp(
+    final double effectiveWindow = activeSpeechSeconds.clamp(
       minAdaptiveWindowSeconds,
       maxAdaptiveWindowSeconds,
     );
     return (wordTimestamps.length / effectiveWindow) * 60.0;
-  }
-
-  static double applyEmaSmoothing({
-    required double currentSmoothedWpm,
-    required double targetRawWpm,
-    double alpha = emaAlpha,
-  }) {
-    final double next =
-        currentSmoothedWpm + alpha * (targetRawWpm - currentSmoothedWpm);
-    if (targetRawWpm <= 0.0 && next < 1.0) {
-      return 0.0;
-    }
-    return next;
   }
 
   static VoicePauseEvaluation evaluateVoicePause({

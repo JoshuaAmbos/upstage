@@ -120,7 +120,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     if (telemetry.isIntentionalPause) {
       return AppColors.paceTargetGreen.withValues(alpha: 0.65);
     }
-    if (telemetry.smoothedWpm > telemetry.profile.rushThreshold) {
+    if (telemetry.currentWpm > telemetry.profile.rushThreshold) {
       return AppColors.paceRushRed.withValues(alpha: 0.75);
     }
     return Colors.transparent;
@@ -665,8 +665,8 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
       width: 250,
       height: 250,
       child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: telemetry.smoothedWpm),
-        duration: const Duration(milliseconds: 300),
+        tween: Tween<double>(end: telemetry.currentWpm),
+        duration: const Duration(milliseconds: 250),
         curve: Curves.easeOutCubic,
         builder: (context, animatedWpm, child) {
           return CustomPaint(

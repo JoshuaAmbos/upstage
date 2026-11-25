@@ -52,8 +52,7 @@ class TelemetryEngineState {
   final bool isRecording;
   final bool permissionDenied;
   final String? statusBannerText;
-  final double rawWpm;
-  final double smoothedWpm;
+  final double currentWpm;
   final double voiceRmsLevel;
   final int elapsedSeconds;
   final int totalWords;
@@ -71,8 +70,7 @@ class TelemetryEngineState {
     this.isRecording = false,
     this.permissionDenied = false,
     this.statusBannerText,
-    this.rawWpm = 0.0,
-    this.smoothedWpm = 0.0,
+    this.currentWpm = 0.0,
     this.voiceRmsLevel = 0.0,
     this.elapsedSeconds = 0,
     this.totalWords = 0,
@@ -85,12 +83,12 @@ class TelemetryEngineState {
     this.pulseAltPhase = false,
   });
 
-  double get currentWpm => smoothedWpm;
+  double get smoothedWpm => currentWpm;
 
-  int get displayWpm => smoothedWpm.round();
+  int get displayWpm => currentWpm.round();
 
   double get peakWpm {
-    double peak = smoothedWpm;
+    double peak = currentWpm;
     for (final p in telemetryPoints) {
       if (p.instantWpm > peak) peak = p.instantWpm;
     }
@@ -104,8 +102,7 @@ class TelemetryEngineState {
     bool? permissionDenied,
     String? statusBannerText,
     bool clearStatusBanner = false,
-    double? rawWpm,
-    double? smoothedWpm,
+    double? currentWpm,
     double? voiceRmsLevel,
     int? elapsedSeconds,
     int? totalWords,
@@ -125,8 +122,7 @@ class TelemetryEngineState {
       statusBannerText: clearStatusBanner
           ? null
           : (statusBannerText ?? this.statusBannerText),
-      rawWpm: rawWpm ?? this.rawWpm,
-      smoothedWpm: smoothedWpm ?? this.smoothedWpm,
+      currentWpm: currentWpm ?? this.currentWpm,
       voiceRmsLevel: voiceRmsLevel ?? this.voiceRmsLevel,
       elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
       totalWords: totalWords ?? this.totalWords,
@@ -141,16 +137,16 @@ class TelemetryEngineState {
   }
 }
 
-class _CapturedPcmChunk {
+class _CapturedPcmSlice {
   final Uint8List pcmBytes;
-  final DateTime chunkStart;
-  final DateTime chunkEnd;
+  final DateTime chunkStartTime;
+  final DateTime chunkEndTime;
   final PcmVoiceMetrics voiceMetrics;
 
-  const _CapturedPcmChunk({
+  const _CapturedPcmSlice({
     required this.pcmBytes,
-    required this.chunkStart,
-    required this.chunkEnd,
+    required this.chunkStartTime,
+    required this.chunkEndTime,
     required this.voiceMetrics,
   });
 }
@@ -169,23 +165,24 @@ final telemetryEngineProvider = NotifierProvider<TelemetryEngineController,
 
 class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   final BytesBuilder _pcmBuffer = BytesBuilder(copy: false);
-  final Queue<_CapturedPcmChunk> _pendingChunks = Queue<_CapturedPcmChunk>();
+  final Queue<_CapturedPcmSlice> _pendingChunks = Queue<_CapturedPcmSlice>();
   final List<DateTime> _wordTimestamps = <DateTime>[];
   final List<TelemetryPoint> _recordedPoints = <TelemetryPoint>[];
-  final StringBuffer _transcriptBuffer = StringBuffer();
 
   StreamSubscription<Uint8List>? _audioStreamSub;
   SpeechCaptureGateway? _gateway;
   Timer? _chunkTimer;
-  Timer? _smoothingTimer;
+  Timer? _wpmTicker;
   Timer? _secondTimer;
 
-  DateTime? _currentChunkStartedAt;
+  DateTime? _currentSliceStartedAt;
   DateTime? _firstSpeechTimestamp;
   DateTime? _lastVoiceActivityTime;
   DateTime? _sessionStartedAt;
   DateTime _clockAnchor = DateTime.now();
+
   int _virtualElapsedMs = 0;
+  int? _carryOddByte;
   int _nextChunkSlot = 0;
   bool _hasDetectedSpeech = false;
   bool _pauseCountedForSilence = false;
@@ -232,10 +229,10 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     _pendingChunks.clear();
     _wordTimestamps.clear();
     _recordedPoints.clear();
-    _transcriptBuffer.clear();
-    _currentChunkStartedAt = null;
+    _currentSliceStartedAt = null;
     _firstSpeechTimestamp = null;
     _lastVoiceActivityTime = null;
+    _carryOddByte = null;
     _nextChunkSlot = 0;
     _hasDetectedSpeech = false;
     _pauseCountedForSilence = false;
@@ -286,8 +283,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       final stream = await gateway.startPcmStream();
       if (_disposed || !_sessionActive) return;
 
-      _currentChunkStartedAt = _now();
-      _audioStreamSub = stream.listen(_onPcmFrame);
+      _currentSliceStartedAt = _now();
+      _audioStreamSub = stream.listen(_onPcmData);
 
       state = state.copyWith(
         isInitializingModel: false,
@@ -296,9 +293,9 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       );
 
       if (seed.autoTick) {
-        _startSmoothingAndPauseTicker();
+        _startChunkTimer();
+        _startWpmAndPauseTicker();
         _startSecondTicker();
-        _startChunkSlicer();
       }
     } catch (_) {
       if (_disposed || !_sessionActive) return;
@@ -310,68 +307,86 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     }
   }
 
-  void _onPcmFrame(Uint8List frame) {
-    if (_disposed || !_sessionActive || frame.isEmpty) return;
+  void _onPcmData(Uint8List rawBytes) {
+    if (_disposed || !_sessionActive || rawBytes.isEmpty) return;
 
     final now = _now();
-    _currentChunkStartedAt ??= now;
-    _pcmBuffer.add(frame);
+    _currentSliceStartedAt ??= now;
 
-    final double frameRms = TelemetryCalculator.computePcm16Rms(frame);
-    if (frameRms >= TelemetryCalculator.speechRmsThreshold) {
-      _lastVoiceActivityTime = now;
-      _firstSpeechTimestamp ??= now;
-      _hasDetectedSpeech = true;
-      _pauseCountedForSilence = false;
-
-      if (state.isIntentionalPause) {
-        state = state.copyWith(
-          isIntentionalPause: false,
-          voiceRmsLevel: frameRms,
-        );
-        return;
-      }
+    if (_carryOddByte != null) {
+      _pcmBuffer.addByte(_carryOddByte!);
+      _carryOddByte = null;
     }
+    _pcmBuffer.add(rawBytes);
 
-    if ((frameRms - state.voiceRmsLevel).abs() >= 0.015) {
-      state = state.copyWith(voiceRmsLevel: frameRms);
+    final int alignedLen = rawBytes.length & ~1;
+    if (alignedLen >= 2) {
+      final double rms = TelemetryCalculator.computePcm16Rms(
+        Uint8List.sublistView(rawBytes, 0, alignedLen),
+      );
+      if (rms >= TelemetryCalculator.speechRmsThreshold) {
+        _lastVoiceActivityTime = now;
+        _firstSpeechTimestamp ??= now;
+        _hasDetectedSpeech = true;
+        _pauseCountedForSilence = false;
+
+        if (state.isIntentionalPause) {
+          state = state.copyWith(
+            isIntentionalPause: false,
+            voiceRmsLevel: rms,
+          );
+          return;
+        }
+      }
+
+      if ((rms - state.voiceRmsLevel).abs() >= 0.015) {
+        state = state.copyWith(voiceRmsLevel: rms);
+      }
     }
   }
 
-  void _startChunkSlicer() {
+  Uint8List _drainAlignedPcmBytes() {
+    if (_pcmBuffer.length == 0) return Uint8List(0);
+    final Uint8List raw = _pcmBuffer.takeBytes();
+    final int alignedLength = raw.length & ~1;
+    if (raw.length > alignedLength) {
+      _carryOddByte = raw[raw.length - 1];
+    }
+    if (alignedLength == 0) return Uint8List(0);
+    if (alignedLength == raw.length) return raw;
+    return Uint8List.fromList(raw.sublist(0, alignedLength));
+  }
+
+  void _startChunkTimer() {
     _chunkTimer?.cancel();
     _chunkTimer = Timer.periodic(TelemetryCalculator.chunkDuration, (_) {
-      _sliceAndQueueCurrentChunk();
+      _sliceCurrentBuffer();
     });
   }
 
-  void _sliceAndQueueCurrentChunk() {
+  void _sliceCurrentBuffer() {
     if (_disposed || !_sessionActive) return;
-    if (_pcmBuffer.length == 0) {
-      _currentChunkStartedAt = _now();
-      return;
-    }
 
-    final DateTime now = _now();
+    final now = _now();
+    final Uint8List alignedPcm = _drainAlignedPcmBytes();
     final DateTime chunkStart =
-        _currentChunkStartedAt ?? now.subtract(TelemetryCalculator.chunkDuration);
-    final Uint8List drainedPcm = _pcmBuffer.takeBytes();
-    _currentChunkStartedAt = now;
+        _currentSliceStartedAt ?? now.subtract(TelemetryCalculator.chunkDuration);
+    _currentSliceStartedAt = now;
+
+    if (alignedPcm.isEmpty) return;
 
     final PcmVoiceMetrics voiceMetrics =
-        TelemetryCalculator.analyzeChunkVoiceActivity(drainedPcm);
-    if (!voiceMetrics.hasSpeech) {
-      return;
-    }
+        TelemetryCalculator.analyzeChunkVoiceActivity(alignedPcm);
+    if (!voiceMetrics.hasSpeech) return;
 
     if (_pendingChunks.length >= 3) {
       _pendingChunks.removeFirst();
     }
     _pendingChunks.addLast(
-      _CapturedPcmChunk(
-        pcmBytes: drainedPcm,
-        chunkStart: chunkStart,
-        chunkEnd: now,
+      _CapturedPcmSlice(
+        pcmBytes: alignedPcm,
+        chunkStartTime: chunkStart,
+        chunkEndTime: now,
         voiceMetrics: voiceMetrics,
       ),
     );
@@ -397,33 +412,40 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
         final rawTranscript = await gateway.transcribeWavFile(wavPath);
         if (_disposed || !_sessionActive || rawTranscript == null) continue;
 
-        final words = TelemetryCalculator.extractSpokenWords(
-          rawTranscript,
+        final cleaned = TelemetryCalculator.cleanChunkTranscript(
+          rawTranscript: rawTranscript,
+          trailingSilenceMs: chunk.voiceMetrics.trailingSilenceMs,
           chunkPeakRms: chunk.voiceMetrics.peakFrameRms,
         );
-        if (words.isEmpty) continue;
+        if (cleaned.spokenWordCount <= 0 || cleaned.text.isEmpty) continue;
 
-        final phrase = words.join(' ');
-        if (_transcriptBuffer.isNotEmpty) {
-          _transcriptBuffer.write(' ');
-        }
-        _transcriptBuffer.write(phrase);
-        final fullTranscript = _transcriptBuffer.toString();
+        final updatedTranscript = TelemetryCalculator.appendChunkToTranscript(
+          existingTranscript: state.liveTranscript,
+          newChunkText: cleaned.text,
+        );
 
-        _firstSpeechTimestamp ??= chunk.chunkStart;
+        _firstSpeechTimestamp ??= chunk.chunkStartTime;
         final timestamps = TelemetryCalculator.distributeWordTimestamps(
-          wordCount: words.length,
-          chunkStart: chunk.chunkStart,
-          chunkEnd: chunk.chunkEnd,
-          firstVoicedFraction: chunk.voiceMetrics.firstVoicedFraction,
-          lastVoicedFraction: chunk.voiceMetrics.lastVoicedFraction,
+          wordCount: cleaned.spokenWordCount,
+          chunkStartTime: chunk.chunkStartTime,
+          chunkEndTime: chunk.chunkEndTime,
+          trailingSilenceMs: chunk.voiceMetrics.trailingSilenceMs,
         );
         _wordTimestamps.addAll(timestamps);
+        _wordTimestamps.sort();
+
+        final now = _now();
+        final immediateWpm = TelemetryCalculator.computeWindowedWpm(
+          wordTimestamps: _wordTimestamps,
+          now: now,
+          firstSpeechTimestamp: _firstSpeechTimestamp,
+        );
 
         state = state.copyWith(
-          totalWords: state.totalWords + words.length,
-          liveTranscript: fullTranscript,
-          recentTranscript: phrase,
+          currentWpm: immediateWpm,
+          totalWords: state.totalWords + cleaned.spokenWordCount,
+          liveTranscript: updatedTranscript,
+          recentTranscript: cleaned.text,
         );
       }
     } catch (_) {
@@ -432,22 +454,18 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     }
   }
 
-  void _startSmoothingAndPauseTicker() {
-    _smoothingTimer?.cancel();
-    _smoothingTimer =
-        Timer.periodic(const Duration(milliseconds: 200), (_) {
+  void _startWpmAndPauseTicker() {
+    _wpmTicker?.cancel();
+    _wpmTicker = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (_disposed || !_sessionActive) return;
 
-      _virtualElapsedMs += 200;
+      _virtualElapsedMs += 250;
       final now = _now();
-      final double rawWpm = TelemetryCalculator.computeAdaptiveRawWpm(
+
+      final double nextWpm = TelemetryCalculator.computeWindowedWpm(
         wordTimestamps: _wordTimestamps,
         now: now,
         firstSpeechTimestamp: _firstSpeechTimestamp,
-      );
-      final double nextSmoothed = TelemetryCalculator.applyEmaSmoothing(
-        currentSmoothedWpm: state.smoothedWpm,
-        targetRawWpm: rawWpm,
       );
 
       final pauseEval = TelemetryCalculator.evaluateVoicePause(
@@ -463,17 +481,14 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
         nextPauseCount += 1;
       }
 
-      final bool wpmChanged =
-          (nextSmoothed - state.smoothedWpm).abs() >= 0.05 ||
-              (rawWpm - state.rawWpm).abs() >= 0.05;
+      final bool wpmChanged = (nextWpm - state.currentWpm).abs() >= 0.05;
       final bool pauseStateChanged =
           pauseEval.isIntentionalPause != state.isIntentionalPause;
       final bool pauseCountChanged = nextPauseCount != state.pauseCount;
 
       if (wpmChanged || pauseStateChanged || pauseCountChanged) {
         state = state.copyWith(
-          rawWpm: rawWpm,
-          smoothedWpm: nextSmoothed,
+          currentWpm: nextWpm,
           isIntentionalPause: pauseEval.isIntentionalPause,
           pauseCount: nextPauseCount,
         );
@@ -487,7 +502,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       if (_disposed || !_sessionActive) return;
 
       final nextElapsed = state.elapsedSeconds + 1;
-      final recordedWpm = state.isIntentionalPause ? 0.0 : state.smoothedWpm;
+      final recordedWpm = state.isIntentionalPause ? 0.0 : state.currentWpm;
       final point = TelemetryPoint(
         secondOffset: nextElapsed,
         instantWpm: recordedWpm,
@@ -520,8 +535,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   }
 
   Future<void> haltCapture() async {
-    if (_sessionActive && _pcmBuffer.length > 0) {
-      _sliceAndQueueCurrentChunk();
+    if (_sessionActive && _pcmBuffer.length >= 2) {
+      _sliceCurrentBuffer();
     }
     _sessionActive = false;
     _cancelTimersAndStream();
@@ -546,7 +561,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       profile: profile,
       totalWords: state.totalWords,
       elapsedSeconds: state.elapsedSeconds,
-      fallbackWpm: state.smoothedWpm,
+      fallbackWpm: state.currentWpm,
     );
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -587,8 +602,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   void _cancelTimersAndStream() {
     _chunkTimer?.cancel();
     _chunkTimer = null;
-    _smoothingTimer?.cancel();
-    _smoothingTimer = null;
+    _wpmTicker?.cancel();
+    _wpmTicker = null;
     _secondTimer?.cancel();
     _secondTimer = null;
     _audioStreamSub?.cancel();

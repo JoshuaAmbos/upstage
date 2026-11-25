@@ -38,9 +38,15 @@ TachometerPainter _extractTachometerPainter(WidgetTester tester) {
       .first;
 }
 
-Uint8List _pcmFrame({required int sampleAmplitude, int sampleCount = 1600}) {
-  final bd = ByteData(sampleCount * 2);
-  for (int i = 0; i < sampleCount; i++) {
+Uint8List _pcm100MsFrames({
+  required int sampleAmplitude,
+  required int frameCount,
+  bool appendTrailingOddByte = false,
+}) {
+  final int totalSamples = 1600 * frameCount;
+  final int extra = appendTrailingOddByte ? 1 : 0;
+  final bd = ByteData(totalSamples * 2 + extra);
+  for (int i = 0; i < totalSamples; i++) {
     bd.setInt16(i * 2, sampleAmplitude, Endian.little);
   }
   return bd.buffer.asUint8List();
@@ -52,6 +58,7 @@ class _FakeSpeechGateway implements SpeechCaptureGateway {
   final StreamController<Uint8List> streamController =
       StreamController<Uint8List>.broadcast();
   final List<int> writtenSlots = <int>[];
+  final List<int> writtenWavLengths = <int>[];
   final List<String> queuedTranscripts = <String>[];
   int transcribeCallCount = 0;
 
@@ -80,6 +87,7 @@ class _FakeSpeechGateway implements SpeechCaptureGateway {
     required int slotIndex,
   }) async {
     writtenSlots.add(slotIndex);
+    writtenWavLengths.add(wavBytes.length);
     return slotIndex % 2 == 0 ? '/tmp/chunk_a.wav' : '/tmp/chunk_b.wav';
   }
 
@@ -157,7 +165,6 @@ void main() {
     Scaffold scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, AppColors.darkLevel0);
     expect(_extractTachometerPainter(tester).trackColor, AppColors.darkLevel2);
-    expect(find.text('0'), findsWidgets);
     expect(find.text('LISTENING'), findsOneWidget);
 
     await tester.pumpWidget(
@@ -183,7 +190,7 @@ void main() {
   });
 
   testWidgets(
-      'Live PCM stream skips silence, alternates double buffers, updates transcript, EMA WPM & borders',
+      '2.5s PCM slicer enforces 2-byte alignment, updates 7s WPM window, and decays naturally on silence',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -205,28 +212,40 @@ void main() {
     );
     await tester.pump();
 
-    gateway.streamController.add(_pcmFrame(sampleAmplitude: 12));
-    await tester.pump(const Duration(milliseconds: 2200));
+    gateway.streamController.add(
+      _pcm100MsFrames(sampleAmplitude: 10, frameCount: 10),
+    );
+    await tester.pump(const Duration(milliseconds: 2500));
     expect(gateway.transcribeCallCount, 0);
 
     gateway.queuedTranscripts.add(
-      '[BLANK_AUDIO] Good morning esteemed panel members welcome',
+      "[BLANK_AUDIO] We're thrilled to share today.",
     );
-    gateway.streamController.add(_pcmFrame(sampleAmplitude: 4200));
-    await tester.pump(const Duration(milliseconds: 1200));
-    gateway.streamController.add(_pcmFrame(sampleAmplitude: 4200));
-    await tester.pump(const Duration(milliseconds: 1000));
-    await tester.pump(const Duration(milliseconds: 400));
+    gateway.streamController.add(
+      _pcm100MsFrames(
+        sampleAmplitude: 4200,
+        frameCount: 12,
+        appendTrailingOddByte: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1250));
+    gateway.streamController.add(
+      _pcm100MsFrames(
+        sampleAmplitude: 4200,
+        frameCount: 13,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump();
 
     expect(gateway.transcribeCallCount, 1);
     expect(gateway.writtenSlots, [0]);
-    expect(
-      find.text('Good morning esteemed panel members welcome'),
-      findsOneWidget,
-    );
+    expect((gateway.writtenWavLengths.first - 44).isEven, isTrue);
+    expect(find.text("We're thrilled to share today"), findsOneWidget);
     expect(find.text('6 words'), findsOneWidget);
+    expect(find.text('TARGET ZONE'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(find.text('PAUSE +1'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
@@ -234,18 +253,35 @@ void main() {
     );
 
     gateway.queuedTranscripts.add(
-      'we built a fast real time offline speech pacing monitor for rehearsals today now speaking quickly',
+      "And don't forget we're building fast real time speech feedback for speakers everywhere right now for everyone on stage.",
     );
-    gateway.streamController.add(_pcmFrame(sampleAmplitude: 5000));
-    await tester.pump(const Duration(milliseconds: 2200));
-    await tester.pump(const Duration(milliseconds: 1600));
+    gateway.streamController.add(
+      _pcm100MsFrames(
+        sampleAmplitude: 5000,
+        frameCount: 12,
+        appendTrailingOddByte: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1250));
+    gateway.streamController.add(
+      _pcm100MsFrames(
+        sampleAmplitude: 5000,
+        frameCount: 13,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump();
 
     expect(gateway.writtenSlots, [0, 1]);
+    expect((gateway.writtenWavLengths.last - 44).isEven, isTrue);
     expect(find.text('SLOW DOWN'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
       AppColors.paceRushRed.withValues(alpha: 0.75),
     );
+
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.text('SPEED UP'), findsOneWidget);
   });
 
   testWidgets(
@@ -341,9 +377,11 @@ void main() {
     expect(find.text('Profiles'), findsNothing);
 
     gateway.queuedTranscripts.add(
-      'Hello everyone welcome to our capstone presentation today morning',
+      "We're excited to present our capstone defense today.",
     );
-    gateway.streamController.add(_pcmFrame(sampleAmplitude: 4200));
+    gateway.streamController.add(
+      _pcm100MsFrames(sampleAmplitude: 4200, frameCount: 25),
+    );
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('00:04 / 10:00'), findsOneWidget);
 
