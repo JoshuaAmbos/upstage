@@ -1,0 +1,393 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+import '../../features/profiles/domain/speech_profile.dart';
+import '../../features/sessions/domain/rehearsal_session.dart';
+import '../../features/sessions/domain/telemetry_point.dart';
+import 'tables.dart';
+
+class DbHelper {
+  DbHelper._();
+
+  static final DbHelper instance = DbHelper._();
+
+  Database? _database;
+  bool _useFallbackMemoryStore = false;
+  final _FallbackMemoryStore _fallback = _FallbackMemoryStore();
+
+  DbHelper.withDatabase(Database database) : _database = database;
+
+  static Future<void> configureDatabase(Database db) async {
+    await db.execute('PRAGMA foreign_keys = ON;');
+  }
+
+  static Future<void> createSchema(Database db, int version) async {
+    await db.execute(DbTables.createSpeechProfiles);
+    await db.execute(DbTables.createRehearsalSessions);
+    await db.execute(DbTables.createTelemetryPoints);
+    await db.execute(DbTables.createSessionsProfileIndex);
+    await db.execute(DbTables.createTelemetrySessionIndex);
+
+    final defaultProfile = SpeechProfile.defaultCapstone();
+    await db.insert(
+      DbTables.speechProfiles,
+      defaultProfile.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<Database?> _getDb() async {
+    if (_useFallbackMemoryStore) return null;
+    if (_database != null) return _database;
+
+    try {
+      final dbDir = await getDatabasesPath();
+      final dbPath = p.join(dbDir, DbTables.databaseName);
+      _database = await openDatabase(
+        dbPath,
+        version: DbTables.databaseVersion,
+        onConfigure: configureDatabase,
+        onCreate: createSchema,
+      );
+      await _ensureSeededOnDb(_database!);
+      return _database;
+    } catch (_) {
+      _useFallbackMemoryStore = true;
+      _fallback.ensureSeeded();
+      return null;
+    }
+  }
+
+  Future<void> _ensureSeededOnDb(Database db) async {
+    final rows = await db.query(DbTables.speechProfiles, limit: 1);
+    if (rows.isEmpty) {
+      await db.insert(
+        DbTables.speechProfiles,
+        SpeechProfile.defaultCapstone().toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<List<SpeechProfile>> getAllProfiles() async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.getAllProfiles();
+    }
+    await _ensureSeededOnDb(db);
+    final rows = await db.query(
+      DbTables.speechProfiles,
+      orderBy: 'is_active DESC, created_at ASC',
+    );
+    return rows.map(SpeechProfile.fromMap).toList();
+  }
+
+  Future<SpeechProfile> getActiveProfile() async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.getActiveProfile();
+    }
+    await _ensureSeededOnDb(db);
+    final activeRows = await db.query(
+      DbTables.speechProfiles,
+      where: 'is_active = ?',
+      whereArgs: [1],
+      limit: 1,
+    );
+    if (activeRows.isNotEmpty) {
+      return SpeechProfile.fromMap(activeRows.first);
+    }
+
+    final allRows = await db.query(
+      DbTables.speechProfiles,
+      orderBy: 'created_at ASC',
+      limit: 1,
+    );
+    final first = SpeechProfile.fromMap(allRows.first);
+    await setActiveProfile(first.id);
+    return first.copyWith(isActive: true);
+  }
+
+  Future<void> setActiveProfile(String profileId) async {
+    final db = await _getDb();
+    if (db == null) {
+      _fallback.setActiveProfile(profileId);
+      return;
+    }
+    await db.transaction((txn) async {
+      await txn.update(
+        DbTables.speechProfiles,
+        {'is_active': 0},
+      );
+      await txn.update(
+        DbTables.speechProfiles,
+        {'is_active': 1},
+        where: 'id = ?',
+        whereArgs: [profileId],
+      );
+    });
+  }
+
+  Future<SpeechProfile> saveProfile(
+    SpeechProfile profile, {
+    bool setActive = false,
+  }) async {
+    final effective = setActive ? profile.copyWith(isActive: true) : profile;
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.saveProfile(effective, setActive: setActive);
+    }
+
+    await db.transaction((txn) async {
+      if (setActive) {
+        await txn.update(DbTables.speechProfiles, {'is_active': 0});
+      }
+      await txn.insert(
+        DbTables.speechProfiles,
+        effective.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    return effective;
+  }
+
+  Future<SpeechProfile> saveOnboardingProfile(SpeechProfile profile) async {
+    final db = await _getDb();
+    final activeProfile = profile.copyWith(isActive: true);
+    if (db == null) {
+      return _fallback.saveOnboardingProfile(activeProfile);
+    }
+
+    await db.transaction((txn) async {
+      await txn.update(DbTables.speechProfiles, {'is_active': 0});
+      final existingByTitle = await txn.query(
+        DbTables.speechProfiles,
+        where: 'LOWER(title) = ?',
+        whereArgs: [activeProfile.title.toLowerCase()],
+        limit: 1,
+      );
+      if (existingByTitle.isNotEmpty) {
+        final existingId = existingByTitle.first['id'] as String;
+        final updated = activeProfile.copyWith(id: existingId);
+        await txn.update(
+          DbTables.speechProfiles,
+          updated.toMap(),
+          where: 'id = ?',
+          whereArgs: [existingId],
+        );
+      } else {
+        await txn.insert(
+          DbTables.speechProfiles,
+          activeProfile.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+
+    return getActiveProfile();
+  }
+
+  Future<void> deleteProfile(String profileId) async {
+    final db = await _getDb();
+    if (db == null) {
+      _fallback.deleteProfile(profileId);
+      return;
+    }
+    await db.delete(
+      DbTables.speechProfiles,
+      where: 'id = ?',
+      whereArgs: [profileId],
+    );
+    await getActiveProfile();
+  }
+
+  Future<List<RehearsalSession>> getSessionsForProfile(String profileId) async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.getSessionsForProfile(profileId);
+    }
+    final rows = await db.query(
+      DbTables.rehearsalSessions,
+      where: 'profile_id = ?',
+      whereArgs: [profileId],
+      orderBy: 'start_timestamp DESC',
+    );
+    return rows.map(RehearsalSession.fromMap).toList();
+  }
+
+  Future<void> saveSessionWithTelemetry({
+    required RehearsalSession session,
+    required List<TelemetryPoint> telemetryPoints,
+  }) async {
+    final db = await _getDb();
+    if (db == null) {
+      _fallback.saveSessionWithTelemetry(
+        session: session,
+        telemetryPoints: telemetryPoints,
+      );
+      return;
+    }
+
+    await db.transaction((txn) async {
+      await txn.insert(
+        DbTables.rehearsalSessions,
+        session.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      final batch = txn.batch();
+      for (final point in telemetryPoints) {
+        batch.insert(
+          DbTables.telemetryPoints,
+          point.toMap(sessionIdOverride: session.id),
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> deleteSession(String sessionId) async {
+    final db = await _getDb();
+    if (db == null) {
+      _fallback.deleteSession(sessionId);
+      return;
+    }
+    await db.delete(
+      DbTables.rehearsalSessions,
+      where: 'id = ?',
+      whereArgs: [sessionId],
+    );
+  }
+
+  Future<List<TelemetryPoint>> getTelemetryForSession(String sessionId) async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.getTelemetryForSession(sessionId);
+    }
+    final rows = await db.query(
+      DbTables.telemetryPoints,
+      where: 'session_id = ?',
+      whereArgs: [sessionId],
+      orderBy: 'second_offset ASC',
+    );
+    return rows.map(TelemetryPoint.fromMap).toList();
+  }
+
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
+  }
+}
+
+class _FallbackMemoryStore {
+  final Map<String, SpeechProfile> _profiles = {};
+  final Map<String, RehearsalSession> _sessions = {};
+  final Map<String, List<TelemetryPoint>> _telemetry = {};
+
+  void ensureSeeded() {
+    if (_profiles.isEmpty) {
+      final seed = SpeechProfile.defaultCapstone();
+      _profiles[seed.id] = seed;
+    }
+  }
+
+  List<SpeechProfile> getAllProfiles() {
+    ensureSeeded();
+    final list = _profiles.values.toList();
+    list.sort((a, b) {
+      if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+      return a.createdAt.compareTo(b.createdAt);
+    });
+    return list;
+  }
+
+  SpeechProfile getActiveProfile() {
+    ensureSeeded();
+    for (final p in _profiles.values) {
+      if (p.isActive) return p;
+    }
+    final first = _profiles.values.first.copyWith(isActive: true);
+    _profiles[first.id] = first;
+    return first;
+  }
+
+  void setActiveProfile(String profileId) {
+    ensureSeeded();
+    for (final entry in _profiles.entries.toList()) {
+      _profiles[entry.key] =
+          entry.value.copyWith(isActive: entry.key == profileId);
+    }
+  }
+
+  SpeechProfile saveProfile(SpeechProfile profile, {bool setActive = false}) {
+    if (setActive) {
+      for (final entry in _profiles.entries.toList()) {
+        _profiles[entry.key] = entry.value.copyWith(isActive: false);
+      }
+    }
+    final stored = setActive ? profile.copyWith(isActive: true) : profile;
+    _profiles[stored.id] = stored;
+    return stored;
+  }
+
+  SpeechProfile saveOnboardingProfile(SpeechProfile profile) {
+    for (final entry in _profiles.entries.toList()) {
+      _profiles[entry.key] = entry.value.copyWith(isActive: false);
+    }
+    String targetId = profile.id;
+    for (final existing in _profiles.values) {
+      if (existing.title.toLowerCase() == profile.title.toLowerCase()) {
+        targetId = existing.id;
+        break;
+      }
+    }
+    final saved = profile.copyWith(id: targetId, isActive: true);
+    _profiles[targetId] = saved;
+    return saved;
+  }
+
+  void deleteProfile(String profileId) {
+    _profiles.remove(profileId);
+    final removedSessions = _sessions.values
+        .where((s) => s.profileId == profileId)
+        .map((s) => s.id)
+        .toList();
+    for (final sessionId in removedSessions) {
+      _sessions.remove(sessionId);
+      _telemetry.remove(sessionId);
+    }
+    getActiveProfile();
+  }
+
+  List<RehearsalSession> getSessionsForProfile(String profileId) {
+    final list =
+        _sessions.values.where((s) => s.profileId == profileId).toList();
+    list.sort((a, b) => b.startTimestamp.compareTo(a.startTimestamp));
+    return list;
+  }
+
+  void saveSessionWithTelemetry({
+    required RehearsalSession session,
+    required List<TelemetryPoint> telemetryPoints,
+  }) {
+    _sessions[session.id] = session;
+    _telemetry[session.id] = telemetryPoints
+        .map(
+          (t) => TelemetryPoint(
+            id: t.id,
+            sessionId: session.id,
+            secondOffset: t.secondOffset,
+            instantWpm: t.instantWpm,
+            isPauseEvent: t.isPauseEvent,
+          ),
+        )
+        .toList();
+  }
+
+  void deleteSession(String sessionId) {
+    _sessions.remove(sessionId);
+    _telemetry.remove(sessionId);
+  }
+
+  List<TelemetryPoint> getTelemetryForSession(String sessionId) {
+    return List<TelemetryPoint>.from(_telemetry[sessionId] ?? const []);
+  }
+}

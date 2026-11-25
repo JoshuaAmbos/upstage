@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../core/constants/app_assets.dart';
+import '../core/database/db_helper.dart';
+import '../core/providers/app_preferences_provider.dart';
 import '../core/theme/hud_colors.dart';
+import '../features/home/presentation/main_shell.dart';
 import 'onboarding/get_started_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -99,11 +102,23 @@ class _SplashScreenState extends State<SplashScreen>
       return;
     }
 
+    DbHelper.instance.getActiveProfile().catchError((Object _) {
+      return DbHelper.instance.getActiveProfile();
+    });
+
+    final bool onboardingDone = AppPrefsCache.onboardingCompleted;
+    final String savedName = (AppPrefsCache.speakerName?.isNotEmpty ?? false)
+        ? AppPrefsCache.speakerName!
+        : 'Speaker';
+
+    final Widget destination = onboardingDone
+        ? MainShell(speakerName: savedName)
+        : const GetStartedScreen();
+
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 520),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const GetStartedScreen(),
+        pageBuilder: (context, animation, secondaryAnimation) => destination,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final curved = CurvedAnimation(
             parent: animation,

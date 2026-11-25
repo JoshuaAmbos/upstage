@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/target_profile.dart';
+import '../../core/providers/app_preferences_provider.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../features/home/presentation/main_shell.dart';
+import '../../features/profiles/presentation/providers/profile_providers.dart';
 import 'onboarding_ready_screen.dart';
 import 'profile_setup_screen.dart';
 import 'what_is_your_name_screen.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
 
-class OnboardingFlowScreen extends StatefulWidget {
+class OnboardingFlowScreen extends StatelessWidget {
   final void Function(String speakerName, TargetProfile profile)? onComplete;
 
   const OnboardingFlowScreen({
@@ -17,10 +20,27 @@ class OnboardingFlowScreen extends StatefulWidget {
   });
 
   @override
-  State<OnboardingFlowScreen> createState() => _OnboardingFlowScreenState();
+  Widget build(BuildContext context) {
+    return EnsureProviderScope(
+      child: _OnboardingFlowContent(onComplete: onComplete),
+    );
+  }
 }
 
-class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
+class _OnboardingFlowContent extends ConsumerStatefulWidget {
+  final void Function(String speakerName, TargetProfile profile)? onComplete;
+
+  const _OnboardingFlowContent({
+    this.onComplete,
+  });
+
+  @override
+  ConsumerState<_OnboardingFlowContent> createState() =>
+      _OnboardingFlowContentState();
+}
+
+class _OnboardingFlowContentState
+    extends ConsumerState<_OnboardingFlowContent> {
   final GlobalKey<FormState> _nameFormKey = GlobalKey<FormState>();
   final GlobalKey<FormState> _customFormKey = GlobalKey<FormState>();
 
@@ -91,6 +111,13 @@ class _OnboardingFlowScreenState extends State<OnboardingFlowScreen> {
   }
 
   void _handleFinish() {
+    ref
+        .read(speakerNameProvider.notifier)
+        .markOnboardingCompletedSync(_speakerName);
+    ref
+        .read(activeProfileProvider.notifier)
+        .saveOnboardingProfile(_activeProfile);
+
     if (widget.onComplete != null) {
       widget.onComplete!(_speakerName, _activeProfile);
       return;

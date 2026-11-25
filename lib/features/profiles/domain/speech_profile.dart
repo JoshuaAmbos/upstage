@@ -1,0 +1,168 @@
+import 'package:flutter/foundation.dart';
+import '../../../core/models/target_profile.dart';
+
+@immutable
+class SpeechProfile {
+  final String id;
+  final String title;
+  final int minWpm;
+  final int maxWpm;
+  final int rushThreshold;
+  final int targetDurationSeconds;
+  final bool isActive;
+  final int createdAt;
+
+  const SpeechProfile({
+    required this.id,
+    required this.title,
+    required this.minWpm,
+    required this.maxWpm,
+    required this.rushThreshold,
+    required this.targetDurationSeconds,
+    this.isActive = false,
+    required this.createdAt,
+  });
+
+  static const String defaultCapstoneId = 'profile_capstone_defense';
+
+  factory SpeechProfile.defaultCapstone({int? createdAt}) {
+    return SpeechProfile(
+      id: defaultCapstoneId,
+      title: 'Capstone Defense',
+      minWpm: 130,
+      maxWpm: 155,
+      rushThreshold: 170,
+      targetDurationSeconds: 600,
+      isActive: true,
+      createdAt: createdAt ?? DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  factory SpeechProfile.fromTargetProfile(
+    TargetProfile profile, {
+    String? id,
+    bool isActive = false,
+    int? createdAt,
+  }) {
+    final now = createdAt ?? DateTime.now().millisecondsSinceEpoch;
+    final slug = profile.title
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+    return SpeechProfile(
+      id: id ?? 'profile_${slug.isEmpty ? 'custom' : slug}_$now',
+      title: profile.title,
+      minWpm: profile.minWpm,
+      maxWpm: profile.maxWpm,
+      rushThreshold: profile.rushThreshold,
+      targetDurationSeconds: profile.durationMinutes * 60,
+      isActive: isActive,
+      createdAt: now,
+    );
+  }
+
+  TargetProfile toTargetProfile() {
+    return TargetProfile(
+      title: title,
+      minWpm: minWpm,
+      maxWpm: maxWpm,
+      rushThreshold: rushThreshold,
+      durationMinutes: durationMinutes,
+    );
+  }
+
+  int get durationMinutes =>
+      (targetDurationSeconds / 60).round().clamp(1, 999);
+
+  String get wpmRangeLabel => '$minWpm–$maxWpm WPM';
+
+  String get formattedDuration {
+    final mins = (targetDurationSeconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (targetDurationSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  String get durationLabel {
+    if (targetDurationSeconds % 60 == 0) {
+      return '${targetDurationSeconds ~/ 60}:00 min';
+    }
+    return formattedDuration;
+  }
+
+  String get rushThresholdLabel => '>$rushThreshold WPM';
+
+  SpeechProfile copyWith({
+    String? id,
+    String? title,
+    int? minWpm,
+    int? maxWpm,
+    int? rushThreshold,
+    int? targetDurationSeconds,
+    bool? isActive,
+    int? createdAt,
+  }) {
+    return SpeechProfile(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      minWpm: minWpm ?? this.minWpm,
+      maxWpm: maxWpm ?? this.maxWpm,
+      rushThreshold: rushThreshold ?? this.rushThreshold,
+      targetDurationSeconds:
+          targetDurationSeconds ?? this.targetDurationSeconds,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  Map<String, Object?> toMap() {
+    return {
+      'id': id,
+      'title': title,
+      'min_wpm': minWpm,
+      'max_wpm': maxWpm,
+      'rush_threshold': rushThreshold,
+      'target_duration_seconds': targetDurationSeconds,
+      'is_active': isActive ? 1 : 0,
+      'created_at': createdAt,
+    };
+  }
+
+  factory SpeechProfile.fromMap(Map<String, Object?> map) {
+    return SpeechProfile(
+      id: map['id'] as String,
+      title: map['title'] as String,
+      minWpm: (map['min_wpm'] as num).toInt(),
+      maxWpm: (map['max_wpm'] as num).toInt(),
+      rushThreshold: (map['rush_threshold'] as num).toInt(),
+      targetDurationSeconds: (map['target_duration_seconds'] as num).toInt(),
+      isActive: ((map['is_active'] as num?)?.toInt() ?? 0) == 1,
+      createdAt: (map['created_at'] as num).toInt(),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is SpeechProfile &&
+            other.id == id &&
+            other.title == title &&
+            other.minWpm == minWpm &&
+            other.maxWpm == maxWpm &&
+            other.rushThreshold == rushThreshold &&
+            other.targetDurationSeconds == targetDurationSeconds &&
+            other.isActive == isActive &&
+            other.createdAt == createdAt);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        title,
+        minWpm,
+        maxWpm,
+        rushThreshold,
+        targetDurationSeconds,
+        isActive,
+        createdAt,
+      );
+}

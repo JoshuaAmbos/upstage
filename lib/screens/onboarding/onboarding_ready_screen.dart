@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/target_profile.dart';
+import '../../core/providers/app_preferences_provider.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../core/widgets/pacing_spectrum_bar.dart';
 import '../../features/home/presentation/main_shell.dart';
+import '../../features/profiles/presentation/providers/profile_providers.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
 
@@ -223,6 +226,29 @@ class OnboardingReadyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return EnsureProviderScope(
+      child: _OnboardingReadyScreenBody(
+        speakerName: speakerName,
+        profile: profile,
+        onComplete: onComplete,
+      ),
+    );
+  }
+}
+
+class _OnboardingReadyScreenBody extends ConsumerWidget {
+  final String speakerName;
+  final TargetProfile profile;
+  final VoidCallback? onComplete;
+
+  const _OnboardingReadyScreenBody({
+    required this.speakerName,
+    required this.profile,
+    this.onComplete,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
 
     return Scaffold(
@@ -243,7 +269,14 @@ class OnboardingReadyScreen extends StatelessWidget {
               child: OnboardingStepFooter(
                 buttonLabel: "Let's Go!",
                 onPressed: onComplete ??
-                    () {
+                    () async {
+                      await ref
+                          .read(speakerNameProvider.notifier)
+                          .markOnboardingCompleted(speakerName);
+                      await ref
+                          .read(activeProfileProvider.notifier)
+                          .saveOnboardingProfile(profile);
+                      if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute(
                           builder: (_) => MainShell(

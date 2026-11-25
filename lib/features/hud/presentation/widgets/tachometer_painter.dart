@@ -9,6 +9,8 @@ class TachometerPainter extends CustomPainter {
   final int rushThreshold;
   final Color activeColor;
   final Color trackColor;
+  final Color needleColor;
+  final Color innerGuideColor;
   final Color slowColor;
   final Color targetColor;
   final Color rushColor;
@@ -20,6 +22,8 @@ class TachometerPainter extends CustomPainter {
     required this.rushThreshold,
     required this.activeColor,
     this.trackColor = AppColors.darkLevel2,
+    this.needleColor = Colors.white,
+    this.innerGuideColor = const Color(0x8C1E293B),
     this.slowColor = AppColors.paceSlowBlue,
     this.targetColor = AppColors.paceTargetGreen,
     this.rushColor = AppColors.paceRushRed,
@@ -47,7 +51,7 @@ class TachometerPainter extends CustomPainter {
     final innerGuidePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0
-      ..color = trackColor.withValues(alpha: 0.55);
+      ..color = innerGuideColor;
     canvas.drawCircle(center, innerGuideRadius, innerGuidePaint);
 
     final trackRect = Rect.fromCircle(center: center, radius: trackRadius);
@@ -109,7 +113,7 @@ class TachometerPainter extends CustomPainter {
       angle: _startAngle + (_totalSweep * minFraction),
       innerRadius: trackRadius - 7.5,
       outerRadius: trackRadius + 7.5,
-      color: slowColor.withValues(alpha: 0.7),
+      color: slowColor.withValues(alpha: 0.75),
     );
     _drawTick(
       canvas: canvas,
@@ -117,7 +121,7 @@ class TachometerPainter extends CustomPainter {
       angle: _startAngle + (_totalSweep * maxFraction),
       innerRadius: trackRadius - 7.5,
       outerRadius: trackRadius + 7.5,
-      color: targetColor.withValues(alpha: 0.8),
+      color: targetColor.withValues(alpha: 0.85),
     );
     _drawTick(
       canvas: canvas,
@@ -137,7 +141,7 @@ class TachometerPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 14.0
         ..strokeCap = StrokeCap.round
-        ..color = activeColor.withValues(alpha: 0.28)
+        ..color = activeColor.withValues(alpha: 0.25)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.0);
       canvas.drawArc(trackRect, _startAngle, activeSweep, false, glowPaint);
 
@@ -147,7 +151,12 @@ class TachometerPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..color = activeColor;
       canvas.drawArc(
-          trackRect, _startAngle, activeSweep, false, activeArcPaint);
+        trackRect,
+        _startAngle,
+        activeSweep,
+        false,
+        activeArcPaint,
+      );
     }
 
     _drawNeedleIndicator(
@@ -228,12 +237,12 @@ class TachometerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round
-      ..color = Colors.white;
+      ..color = needleColor;
     canvas.drawLine(needleInner, needleOuter, shaftPaint);
 
     final haloPaint = Paint()
       ..style = PaintingStyle.fill
-      ..color = activeColor.withValues(alpha: 0.45)
+      ..color = activeColor.withValues(alpha: 0.42)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
     canvas.drawCircle(markerCenter, 8.5, haloPaint);
 
@@ -256,6 +265,8 @@ class TachometerPainter extends CustomPainter {
         oldDelegate.rushThreshold != rushThreshold ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.trackColor != trackColor ||
+        oldDelegate.needleColor != needleColor ||
+        oldDelegate.innerGuideColor != innerGuideColor ||
         oldDelegate.slowColor != slowColor ||
         oldDelegate.targetColor != targetColor ||
         oldDelegate.rushColor != rushColor;

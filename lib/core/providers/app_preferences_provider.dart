@@ -1,0 +1,165 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class AppPrefsKeys {
+  static const String speakerName = 'upstage_speaker_name';
+  static const String themeMode = 'upstage_theme_mode';
+  static const String onboardingCompleted = 'upstage_onboarding_completed';
+}
+
+class AppPrefsCache {
+  static String? speakerName;
+  static ThemeMode? themeMode;
+  static bool onboardingCompleted = false;
+
+  static Future<void> preload() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      speakerName = prefs.getString(AppPrefsKeys.speakerName)?.trim();
+      onboardingCompleted =
+          prefs.getBool(AppPrefsKeys.onboardingCompleted) ?? false;
+      final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
+      if (rawTheme != null) {
+        themeMode = switch (rawTheme) {
+          'dark' => ThemeMode.dark,
+          'light' => ThemeMode.light,
+          _ => ThemeMode.system,
+        };
+      }
+    } catch (_) {}
+  }
+
+  static void resetForTesting() {
+    speakerName = null;
+    themeMode = null;
+    onboardingCompleted = false;
+  }
+}
+
+class EnsureProviderScope extends StatelessWidget {
+  final Widget child;
+
+  const EnsureProviderScope({
+    super.key,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    try {
+      ProviderScope.containerOf(context, listen: false);
+      return child;
+    } catch (_) {
+      return ProviderScope(child: child);
+    }
+  }
+}
+
+final themeModeProvider =
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
+
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() {
+    _loadPersistedTheme();
+    return AppPrefsCache.themeMode ?? ThemeMode.system;
+  }
+
+  Future<void> _loadPersistedTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(AppPrefsKeys.themeMode);
+      if (raw == null) return;
+      final mode = switch (raw) {
+        'dark' => ThemeMode.dark,
+        'light' => ThemeMode.light,
+        _ => ThemeMode.system,
+      };
+      AppPrefsCache.themeMode = mode;
+      if (state != mode) {
+        state = mode;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    AppPrefsCache.themeMode = mode;
+    state = mode;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final serialized = switch (mode) {
+        ThemeMode.dark => 'dark',
+        ThemeMode.light => 'light',
+        ThemeMode.system => 'system',
+      };
+      await prefs.setString(AppPrefsKeys.themeMode, serialized);
+    } catch (_) {}
+  }
+}
+
+final speakerNameProvider =
+    AsyncNotifierProvider<SpeakerNameNotifier, String>(SpeakerNameNotifier.new);
+
+class SpeakerNameNotifier extends AsyncNotifier<String> {
+  @override
+  FutureOr<String> build() async {
+    final cached = AppPrefsCache.speakerName;
+    if (cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(AppPrefsKeys.speakerName)?.trim();
+      if (saved != null && saved.isNotEmpty) {
+        AppPrefsCache.speakerName = saved;
+        return saved;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  void setSpeakerNameSync(String name) {
+    final trimmed = name.trim();
+    AppPrefsCache.speakerName = trimmed;
+    state = AsyncData(trimmed);
+    _persistNameAsync(trimmed, markCompleted: false);
+  }
+
+  Future<void> setSpeakerName(String name) async {
+    final trimmed = name.trim();
+    AppPrefsCache.speakerName = trimmed;
+    state = AsyncData(trimmed);
+    await _persistNameAsync(trimmed, markCompleted: false);
+  }
+
+  void markOnboardingCompletedSync(String name) {
+    final trimmed = name.trim();
+    AppPrefsCache.speakerName = trimmed;
+    AppPrefsCache.onboardingCompleted = true;
+    state = AsyncData(trimmed);
+    _persistNameAsync(trimmed, markCompleted: true);
+  }
+
+  Future<void> markOnboardingCompleted(String name) async {
+    final trimmed = name.trim();
+    AppPrefsCache.speakerName = trimmed;
+    AppPrefsCache.onboardingCompleted = true;
+    state = AsyncData(trimmed);
+    await _persistNameAsync(trimmed, markCompleted: true);
+  }
+
+  Future<void> _persistNameAsync(
+    String trimmed, {
+    required bool markCompleted,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(AppPrefsKeys.speakerName, trimmed);
+      if (markCompleted) {
+        await prefs.setBool(AppPrefsKeys.onboardingCompleted, true);
+      }
+    } catch (_) {}
+  }
+}

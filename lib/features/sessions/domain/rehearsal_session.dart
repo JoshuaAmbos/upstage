@@ -1,0 +1,63 @@
+import 'package:flutter/foundation.dart';
+
+@immutable
+class RehearsalSession {
+  final String id;
+  final String profileId;
+  final int startTimestamp;
+  final int actualDurationSeconds;
+  final int totalWords;
+  final double averageWpm;
+  final int pauseCount;
+  final double paceConsistencyScore;
+  final String? reflectionNotes;
+
+  const RehearsalSession({
+    required this.id,
+    required this.profileId,
+    required this.startTimestamp,
+    required this.actualDurationSeconds,
+    required this.totalWords,
+    required this.averageWpm,
+    required this.pauseCount,
+    required this.paceConsistencyScore,
+    this.reflectionNotes,
+  });
+
+  String get formattedDuration {
+    final mins = (actualDurationSeconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (actualDurationSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  DateTime get startedAt =>
+      DateTime.fromMillisecondsSinceEpoch(startTimestamp);
+
+  Map<String, Object?> toMap() {
+    return {
+      'id': id,
+      'profile_id': profileId,
+      'start_timestamp': startTimestamp,
+      'actual_duration_seconds': actualDurationSeconds,
+      'total_words': totalWords,
+      'average_wpm': averageWpm,
+      'pause_count': pauseCount,
+      'pace_consistency_score': paceConsistencyScore,
+      'reflection_notes': reflectionNotes,
+    };
+  }
+
+  factory RehearsalSession.fromMap(Map<String, Object?> map) {
+    return RehearsalSession(
+      id: map['id'] as String,
+      profileId: map['profile_id'] as String,
+      startTimestamp: (map['start_timestamp'] as num).toInt(),
+      actualDurationSeconds: (map['actual_duration_seconds'] as num).toInt(),
+      totalWords: (map['total_words'] as num).toInt(),
+      averageWpm: (map['average_wpm'] as num).toDouble(),
+      pauseCount: (map['pause_count'] as num).toInt(),
+      paceConsistencyScore: (map['pace_consistency_score'] as num).toDouble(),
+      reflectionNotes: map['reflection_notes'] as String?,
+    );
+  }
+}

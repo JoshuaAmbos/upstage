@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/providers/app_preferences_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'screens/splash_screen.dart';
 
-void main() {
-  runApp(const UpstageApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppPrefsCache.preload();
+  runApp(
+    const ProviderScope(
+      child: UpstageApp(),
+    ),
+  );
 }
 
 class UpstageApp extends StatelessWidget {
@@ -11,12 +19,25 @@ class UpstageApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return const EnsureProviderScope(
+      child: _UpstageMaterialApp(),
+    );
+  }
+}
+
+class _UpstageMaterialApp extends ConsumerWidget {
+  const _UpstageMaterialApp();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+
     return MaterialApp(
       title: 'Upstage',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       home: const SplashScreen(),
     );
   }

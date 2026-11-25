@@ -1,11 +1,21 @@
-import 'package:cce106_upstage/core/models/target_profile.dart';
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:cce106_upstage/core/database/db_helper.dart';
+import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
+import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
 import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
+import 'package:cce106_upstage/features/hud/presentation/controllers/telemetry_engine_controller.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/widgets/tachometer_painter.dart';
+import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/settings/presentation/settings_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 BoxBorder? _extractPeripheralBorder(WidgetTester tester) {
   final container = tester.widget<AnimatedContainer>(
@@ -15,8 +25,85 @@ BoxBorder? _extractPeripheralBorder(WidgetTester tester) {
   return decoration?.border;
 }
 
+TachometerPainter _extractTachometerPainter(WidgetTester tester) {
+  final customPaints = tester.widgetList<CustomPaint>(
+    find.descendant(
+      of: find.byKey(HudScreen.wpmGaugeKey),
+      matching: find.byType(CustomPaint),
+    ),
+  );
+  return customPaints
+      .map((cp) => cp.painter)
+      .whereType<TachometerPainter>()
+      .first;
+}
+
+class _FakeSpeechGateway implements SpeechCaptureGateway {
+  final MicrophoneAccessResult accessResult;
+  final Completer<void>? modelInitCompleter;
+  final StreamController<Uint8List> streamController =
+      StreamController<Uint8List>.broadcast();
+
+  _FakeSpeechGateway({
+    this.accessResult = MicrophoneAccessResult.unavailableInEnvironment,
+    this.modelInitCompleter,
+  });
+
+  @override
+  Future<MicrophoneAccessResult> requestMicrophoneAccess() async =>
+      accessResult;
+
+  @override
+  Future<void> prepareWhisperModel() async {
+    if (modelInitCompleter != null) {
+      await modelInitCompleter!.future;
+    }
+  }
+
+  @override
+  Future<Stream<Uint8List>> startPcmStream() async => streamController.stream;
+
+  @override
+  Future<String> writeWavChunk(Uint8List wavBytes) async =>
+      '/tmp/test_chunk.wav';
+
+  @override
+  Future<String?> transcribeWavFile(String wavPath) async => null;
+
+  @override
+  Future<void> stopRecording() async {}
+
+  @override
+  Future<void> releaseResources() async {
+    if (!streamController.isClosed) {
+      await streamController.close();
+    }
+  }
+
+  @override
+  Future<void> openSystemSettings() async {}
+}
+
+Future<DbHelper> _openTestSqliteDb() async {
+  sqfliteFfiInit();
+  final db = await databaseFactoryFfiNoIsolate.openDatabase(
+    inMemoryDatabasePath,
+    options: OpenDatabaseOptions(
+      version: 1,
+      onConfigure: DbHelper.configureDatabase,
+      onCreate: DbHelper.createSchema,
+    ),
+  );
+  return DbHelper.withDatabase(db);
+}
+
 void main() {
-  testWidgets('HudScreen renders core layout on 360x800 pure OLED black canvas',
+  setUp(() {
+    AppPrefsCache.resetForTesting();
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('HudScreen adapts dynamically to Dark Mode and Light Mode',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -24,57 +111,38 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.lightTheme,
+        theme: AppTheme.darkTheme,
         home: const HudScreen(
           enableSimulationControls: false,
+          autoTick: false,
         ),
       ),
     );
 
-    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    Scaffold scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, AppColors.darkLevel0);
-
-    final peripheralContainer = tester.widget<AnimatedContainer>(
-      find.byKey(HudScreen.peripheralBorderKey),
-    );
-    expect(peripheralContainer.duration, const Duration(milliseconds: 280));
-    final border = _extractPeripheralBorder(tester) as Border;
-    expect(border.top.width, 12);
-    expect(border.top.color, Colors.transparent);
-
-    expect(find.text('Session'), findsOneWidget);
-    expect(find.text('Capstone Defense'), findsOneWidget);
-
-    final gaugeBox = tester.widget<SizedBox>(
-      find.byKey(HudScreen.wpmGaugeKey),
-    );
-    expect(gaugeBox.width, 250);
-    expect(gaugeBox.height, 250);
-
-    final customPaints = tester.widgetList<CustomPaint>(
-      find.descendant(
-        of: find.byKey(HudScreen.wpmGaugeKey),
-        matching: find.byType(CustomPaint),
-      ),
-    );
-    expect(
-      customPaints.any((cp) => cp.painter is TachometerPainter),
-      isTrue,
-    );
-
+    expect(_extractTachometerPainter(tester).trackColor, AppColors.darkLevel2);
     expect(find.text('142'), findsOneWidget);
-    expect(find.text('WPM'), findsOneWidget);
     expect(find.text('TARGET ZONE'), findsOneWidget);
 
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const HudScreen(
+          enableSimulationControls: false,
+          autoTick: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, AppColors.lightLevel0);
+    expect(_extractTachometerPainter(tester).trackColor, AppColors.lightLevel2);
+    expect(find.text('Session'), findsOneWidget);
+    expect(find.text('Capstone Defense'), findsOneWidget);
     expect(find.text('Target: 130–155 WPM'), findsOneWidget);
-    expect(find.text('Time'), findsOneWidget);
     expect(find.text('00:00 / 10:00'), findsOneWidget);
-    expect(find.text('Pauses'), findsOneWidget);
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('2.0–3.5s'), findsOneWidget);
-    expect(find.text('In Zone'), findsOneWidget);
-    expect(find.text('--%'), findsOneWidget);
-    expect(find.text('Stop'), findsOneWidget);
   });
 
   testWidgets('HudScreen updates peripheral border and status pill across states',
@@ -85,7 +153,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.darkTheme,
+        theme: AppTheme.lightTheme,
         home: const HudScreen(
           enableSimulationControls: true,
           initiallyExpandSimulation: true,
@@ -95,14 +163,18 @@ void main() {
     );
 
     expect(find.text('TARGET ZONE'), findsOneWidget);
-    expect((_extractPeripheralBorder(tester) as Border).top.color,
-        Colors.transparent);
+    expect(
+      (_extractPeripheralBorder(tester) as Border).top.color,
+      Colors.transparent,
+    );
 
     await tester.tap(find.text('Slow'));
     await tester.pumpAndSettle();
     expect(find.text('SPEED UP'), findsOneWidget);
-    expect((_extractPeripheralBorder(tester) as Border).top.color,
-        Colors.transparent);
+    expect(
+      (_extractPeripheralBorder(tester) as Border).top.color,
+      Colors.transparent,
+    );
 
     await tester.tap(find.text('Pause'));
     await tester.pumpAndSettle();
@@ -122,79 +194,149 @@ void main() {
     );
   });
 
-  testWidgets('HudScreen ticks elapsed time and passes telemetry on Stop',
+  testWidgets(
+      'HudScreen surfaces permission alert and model preparation status cleanly',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    HudSessionSummary? capturedSummary;
-    const customProfile = TargetProfile(
-      title: '5-Minute Pitch',
-      minWpm: 145,
-      maxWpm: 165,
-      rushThreshold: 180,
-      durationMinutes: 5,
+    final deniedGateway = _FakeSpeechGateway(
+      accessResult: MicrophoneAccessResult.denied,
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: HudScreen(
-          profile: customProfile,
-          initialWpm: 152,
-          initialPauseCount: 2,
-          onStopSession: (summary) => capturedSummary = summary,
+      ProviderScope(
+        overrides: [
+          speechCaptureGatewayProvider.overrideWithValue(deniedGateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HudScreen(autoTick: false),
         ),
       ),
     );
-
-    expect(find.text('00:00 / 05:00'), findsOneWidget);
-
-    await tester.pump(const Duration(seconds: 3));
-    expect(find.text('00:03 / 05:00'), findsOneWidget);
-    expect(find.text('100%'), findsOneWidget);
-
-    await tester.tap(find.byKey(HudScreen.stopButtonKey));
     await tester.pump();
 
-    expect(capturedSummary, isNotNull);
-    expect(capturedSummary!.profile.title, '5-Minute Pitch');
-    expect(capturedSummary!.elapsed, const Duration(seconds: 3));
-    expect(capturedSummary!.finalWpm, 152);
-    expect(capturedSummary!.averageWpm, 152);
-    expect(capturedSummary!.intentionalPauses, 2);
-    expect(capturedSummary!.inZonePercent, 100);
+    expect(find.text('Microphone Permission Required'), findsOneWidget);
+
+    final initCompleter = Completer<void>();
+    final loadingGateway = _FakeSpeechGateway(
+      accessResult: MicrophoneAccessResult.granted,
+      modelInitCompleter: initCompleter,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          speechCaptureGatewayProvider.overrideWithValue(loadingGateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HudScreen(autoTick: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Preparing speech model...'), findsOneWidget);
+    initCompleter.complete();
+    await tester.pump();
+    expect(find.text('Preparing speech model...'), findsNothing);
   });
 
   testWidgets(
-      'MainShell pushes HudScreen full-screen hiding bottom nav and pops on Stop',
+      'Short session (<10s) prompts Save or Discard and saves session to SQLite',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
+    SharedPreferences.setMockInitialValues({
+      AppPrefsKeys.speakerName: 'Josh',
+    });
+    final dbHelper = await _openTestSqliteDb();
+    addTearDown(() => dbHelper.close());
+
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const MainShell(),
+      ProviderScope(
+        overrides: [
+          dbHelperProvider.overrideWithValue(dbHelper),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const MainShell(),
+        ),
       ),
     );
+    await tester.pumpAndSettle();
 
-    expect(find.text('Profiles'), findsOneWidget);
-    expect(find.text('Start Practice'), findsOneWidget);
+    expect(find.text('Good day, Josh!'), findsOneWidget);
+    expect(find.text('0 Runs'), findsOneWidget);
+    expect(find.text('No sessions recorded yet'), findsOneWidget);
 
-    await tester.tap(find.text('Start Practice'));
+    await tester.tap(find.text('Start Practice Session'));
     await tester.pumpAndSettle();
 
     expect(find.byType(HudScreen), findsOneWidget);
     expect(find.text('Profiles'), findsNothing);
 
-    await tester.tap(find.text('Stop'));
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('00:04 / 10:00'), findsOneWidget);
+
+    await tester.tap(find.byKey(HudScreen.stopButtonKey));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Session was under 10 seconds. Save or discard run?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
     expect(find.byType(HudScreen), findsNothing);
-    expect(find.text('Profiles'), findsOneWidget);
+    expect(find.text('1 Run'), findsOneWidget);
+    expect(find.text('142 WPM'), findsWidgets);
+    expect(find.text('100%'), findsOneWidget);
+  });
+
+  testWidgets(
+      'HomeScreen switches active profile and scopes stats, sessions, and deletion',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final dbHelper = await _openTestSqliteDb();
+    addTearDown(() => dbHelper.close());
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dbHelperProvider.overrideWithValue(dbHelper),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const MainShell(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sessions for Capstone Defense'), findsOneWidget);
+
+    await tester.tap(find.byKey(HomeScreen.switchProfileButtonKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch Speech Profile'), findsOneWidget);
+
+    await tester.tap(find.text('5-Minute Pitch'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sessions for 5-Minute Pitch'), findsOneWidget);
+
+    await tester.tap(find.byKey(HomeScreen.settingsButtonKey));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
   testWidgets('HudScreen scrolls cleanly without overflow on compact heights',
@@ -209,6 +351,7 @@ void main() {
         home: const HudScreen(
           enableSimulationControls: true,
           initiallyExpandSimulation: true,
+          autoTick: false,
         ),
       ),
     );

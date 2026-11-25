@@ -1,0 +1,44 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../profiles/presentation/providers/profile_providers.dart';
+import '../../domain/rehearsal_session.dart';
+import '../../domain/telemetry_point.dart';
+
+final activeProfileSessionsProvider =
+    FutureProvider<List<RehearsalSession>>((ref) async {
+  final db = ref.watch(dbHelperProvider);
+  final activeProfile = await ref.watch(activeProfileProvider.future);
+  return db.getSessionsForProfile(activeProfile.id);
+});
+
+final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
+  return SessionRepository(ref);
+});
+
+class SessionRepository {
+  final Ref _ref;
+
+  const SessionRepository(this._ref);
+
+  Future<void> saveSession({
+    required RehearsalSession session,
+    required List<TelemetryPoint> telemetryPoints,
+  }) async {
+    final db = _ref.read(dbHelperProvider);
+    await db.saveSessionWithTelemetry(
+      session: session,
+      telemetryPoints: telemetryPoints,
+    );
+    _ref.invalidate(activeProfileSessionsProvider);
+  }
+
+  Future<void> deleteSession(String sessionId) async {
+    final db = _ref.read(dbHelperProvider);
+    await db.deleteSession(sessionId);
+    _ref.invalidate(activeProfileSessionsProvider);
+  }
+
+  Future<List<TelemetryPoint>> getTelemetry(String sessionId) {
+    final db = _ref.read(dbHelperProvider);
+    return db.getTelemetryForSession(sessionId);
+  }
+}
