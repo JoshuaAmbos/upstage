@@ -269,7 +269,7 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '16 kHz PCM • 3s WAV chunks • 7s sliding window',
+                            '16 kHz PCM • 2.2s double-buffered WAV • Adaptive EMA',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: colors.textMuted,

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +17,9 @@ class HudSessionSummary {
   final int averageWpm;
   final int peakWpm;
   final int intentionalPauses;
+  final int totalWords;
   final int? inZonePercent;
+  final String transcript;
 
   const HudSessionSummary({
     required this.profile,
@@ -28,42 +28,28 @@ class HudSessionSummary {
     required this.averageWpm,
     required this.peakWpm,
     required this.intentionalPauses,
+    required this.totalWords,
     required this.inZonePercent,
+    required this.transcript,
   });
 }
 
 class HudScreen extends StatelessWidget {
   static const Key peripheralBorderKey = Key('hud_peripheral_border');
   static const Key wpmGaugeKey = Key('hud_wpm_gauge');
+  static const Key transcriptBoxKey = Key('hud_live_transcript_box');
   static const Key stopButtonKey = Key('hud_stop_button');
-  static const Key previewToggleKey = Key('hud_preview_toggle');
 
   final SpeechProfile? speechProfile;
   final TargetProfile? profile;
-  final int? initialWpm;
-  final Duration initialElapsed;
-  final int initialPauseCount;
-  final int? initialInZonePercent;
-  final bool initialIsIntentionalPause;
   final bool autoTick;
-  final bool enableLiveAudio;
-  final bool? enableSimulationControls;
-  final bool initiallyExpandSimulation;
   final ValueChanged<HudSessionSummary>? onStopSession;
 
   const HudScreen({
     super.key,
     this.speechProfile,
     this.profile,
-    this.initialWpm,
-    this.initialElapsed = Duration.zero,
-    this.initialPauseCount = 0,
-    this.initialInZonePercent,
-    this.initialIsIntentionalPause = false,
     this.autoTick = true,
-    this.enableLiveAudio = true,
-    this.enableSimulationControls,
-    this.initiallyExpandSimulation = false,
     this.onStopSession,
   });
 
@@ -73,7 +59,7 @@ class HudScreen extends StatelessWidget {
         (profile != null
             ? SpeechProfile.fromTargetProfile(
                 profile!,
-                id: 'preview_${profile!.title.toLowerCase().replaceAll(' ', '_')}',
+                id: 'profile_${profile!.title.toLowerCase().replaceAll(' ', '_')}',
                 isActive: true,
                 createdAt: 0,
               )
@@ -81,13 +67,7 @@ class HudScreen extends StatelessWidget {
 
     final seed = HudSessionSeed(
       profile: explicitProfile,
-      initialWpm: initialWpm,
-      initialElapsed: initialElapsed,
-      initialPauseCount: initialPauseCount,
-      initialInZonePercent: initialInZonePercent,
-      initialIsIntentionalPause: initialIsIntentionalPause,
       autoTick: autoTick,
-      enableLiveAudio: enableLiveAudio,
     );
 
     return ProviderScope(
@@ -95,8 +75,6 @@ class HudScreen extends StatelessWidget {
         hudSessionSeedProvider.overrideWithValue(seed),
       ],
       child: _HudScreenContent(
-        enableSimulationControls: enableSimulationControls,
-        initiallyExpandSimulation: initiallyExpandSimulation,
         onStopSession: onStopSession,
       ),
     );
@@ -104,13 +82,9 @@ class HudScreen extends StatelessWidget {
 }
 
 class _HudScreenContent extends ConsumerStatefulWidget {
-  final bool? enableSimulationControls;
-  final bool initiallyExpandSimulation;
   final ValueChanged<HudSessionSummary>? onStopSession;
 
   const _HudScreenContent({
-    required this.enableSimulationControls,
-    required this.initiallyExpandSimulation,
     required this.onStopSession,
   });
 
@@ -119,23 +93,34 @@ class _HudScreenContent extends ConsumerStatefulWidget {
 }
 
 class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
-  late bool _showSimPanel;
+  final ScrollController _transcriptScrollController = ScrollController();
   bool _isStopping = false;
 
   @override
-  void initState() {
-    super.initState();
-    _showSimPanel = widget.initiallyExpandSimulation;
+  void dispose() {
+    _transcriptScrollController.dispose();
+    super.dispose();
   }
 
-  bool get _canShowSimulation =>
-      widget.enableSimulationControls ?? (kDebugMode || kIsWeb);
+  void _scrollTranscriptToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_transcriptScrollController.hasClients) return;
+      final maxExtent = _transcriptScrollController.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        _transcriptScrollController.animateTo(
+          maxExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
 
   Color _peripheralBorderColor(TelemetryEngineState telemetry) {
     if (telemetry.isIntentionalPause) {
       return AppColors.paceTargetGreen.withValues(alpha: 0.65);
     }
-    if (telemetry.currentWpm > telemetry.profile.rushThreshold) {
+    if (telemetry.smoothedWpm > telemetry.profile.rushThreshold) {
       return AppColors.paceRushRed.withValues(alpha: 0.75);
     }
     return Colors.transparent;
@@ -143,13 +128,19 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
 
   String _statusLabel(TelemetryEngineState telemetry) {
     if (telemetry.isIntentionalPause) return 'PAUSE +1';
+    if (telemetry.totalWords == 0 && telemetry.displayWpm == 0) {
+      return 'LISTENING';
+    }
     if (telemetry.displayWpm > telemetry.profile.maxWpm) return 'SLOW DOWN';
     if (telemetry.displayWpm < telemetry.profile.minWpm) return 'SPEED UP';
     return 'TARGET ZONE';
   }
 
-  Color _statusColor(TelemetryEngineState telemetry) {
+  Color _statusColor(TelemetryEngineState telemetry, Color neutralAccent) {
     if (telemetry.isIntentionalPause) return AppColors.paceTargetGreen;
+    if (telemetry.totalWords == 0 && telemetry.displayWpm == 0) {
+      return neutralAccent;
+    }
     if (telemetry.displayWpm > telemetry.profile.maxWpm) {
       return AppColors.paceRushRed;
     }
@@ -172,7 +163,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
       profile: telemetry.profile,
       totalWords: telemetry.totalWords,
       elapsedSeconds: telemetry.elapsedSeconds,
-      fallbackWpm: telemetry.currentWpm,
+      fallbackWpm: telemetry.smoothedWpm,
     );
 
     return HudSessionSummary(
@@ -182,7 +173,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
       averageWpm: stats.averageWpm.round(),
       peakWpm: telemetry.peakWpm.round(),
       intentionalPauses: telemetry.pauseCount,
+      totalWords: telemetry.totalWords,
       inZonePercent: telemetry.paceConsistencyScore?.round(),
+      transcript: telemetry.liveTranscript,
     );
   }
 
@@ -216,7 +209,11 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     }
 
     if (shouldSave) {
-      await controller.persistCompletedSession();
+      await controller.persistCompletedSession(
+        reflectionNotes: telemetry.liveTranscript.isNotEmpty
+            ? telemetry.liveTranscript
+            : null,
+      );
     }
 
     if (!mounted) return;
@@ -233,8 +230,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     final borderColor =
         isDark ? AppColors.darkButtonBorder : AppColors.lightButtonBorder;
     final titleColor = isDark ? Colors.white : AppColors.textPrimaryLight;
-    final bodyColor =
-        isDark ? AppColors.mutedSlateDark : AppColors.slate600;
+    final bodyColor = isDark ? AppColors.mutedSlateDark : AppColors.slate600;
 
     return showDialog<bool>(
       context: context,
@@ -294,6 +290,15 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
   @override
   Widget build(BuildContext context) {
     ref.watch(themeModeProvider);
+    ref.listen<String>(
+      telemetryEngineProvider.select((s) => s.liveTranscript),
+      (previous, next) {
+        if (next.isNotEmpty && next != previous) {
+          _scrollTranscriptToBottom();
+        }
+      },
+    );
+
     final telemetry = ref.watch(telemetryEngineProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -336,9 +341,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
           body: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final isCompact = constraints.maxHeight < 700;
-                final gaugeTopSpacing = isCompact ? 14.0 : 24.0;
-                final cardTopSpacing = isCompact ? 16.0 : 24.0;
+                final isCompact = constraints.maxHeight < 720;
+                final gaugeTopSpacing = isCompact ? 10.0 : 18.0;
+                final sectionSpacing = isCompact ? 10.0 : 14.0;
 
                 return SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
@@ -352,11 +357,8 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                         children: [
                           _buildTopHeader(
                             telemetry: telemetry,
-                            isDark: isDark,
                             primaryText: primaryText,
                             secondaryText: secondaryText,
-                            cardBg: cardBg,
-                            cardBorder: cardBorder,
                           ),
                           if (telemetry.isInitializingModel ||
                               telemetry.statusBannerText != null) ...[
@@ -395,13 +397,24 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                               secondaryText: secondaryText,
                             ),
                           ),
-                          SizedBox(height: cardTopSpacing),
+                          SizedBox(height: sectionSpacing),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 24),
+                            child: _buildLiveTranscriptBox(
+                              telemetry: telemetry,
+                              cardBg: cardBg,
+                              cardBorder: cardBorder,
+                              primaryText: primaryText,
+                              secondaryText: secondaryText,
+                            ),
+                          ),
+                          SizedBox(height: sectionSpacing),
                           Padding(
                             padding:
                                 const EdgeInsets.symmetric(horizontal: 24),
                             child: _buildLiveStatsCard(
                               telemetry: telemetry,
-                              isDark: isDark,
                               cardBg: cardBg,
                               cardBorder: cardBorder,
                               trackColor: trackColor,
@@ -411,24 +424,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                               inZoneReadout: inZoneReadout,
                             ),
                           ),
-                          if (_canShowSimulation && _showSimPanel) ...[
-                            const SizedBox(height: 12),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 24),
-                              child: _buildSimulationControls(
-                                telemetry: telemetry,
-                                cardBg: cardBg,
-                                cardBorder: cardBorder,
-                                trackColor: trackColor,
-                                primaryText: primaryText,
-                                secondaryText: secondaryText,
-                              ),
-                            ),
-                          ],
                           const Spacer(),
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                            padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
                             child: SizedBox(
                               width: double.infinity,
                               height: 54,
@@ -469,116 +467,62 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
 
   Widget _buildTopHeader({
     required TelemetryEngineState telemetry,
-    required bool isDark,
     required Color primaryText,
     required Color secondaryText,
-    required Color cardBg,
-    required Color cardBorder,
   }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Session',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: -0.4,
-                          color: primaryText,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    AnimatedOpacity(
-                      duration: const Duration(milliseconds: 450),
-                      opacity: telemetry.pulseAltPhase ? 0.38 : 1.0,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: AppColors.paceRushRed,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color:
-                                  AppColors.paceRushRed.withValues(alpha: 0.55),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  telemetry.profile.title,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  'Session',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
-                    color: secondaryText,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.4,
+                    color: primaryText,
                   ),
                 ),
-              ],
-            ),
-          ),
-          if (_canShowSimulation)
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: HudScreen.previewToggleKey,
-                onTap: () => setState(() => _showSimPanel = !_showSimPanel),
-                borderRadius: BorderRadius.circular(999),
+              ),
+              const SizedBox(width: 10),
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 450),
+                opacity: telemetry.pulseAltPhase ? 0.38 : 1.0,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  width: 8,
+                  height: 8,
                   decoration: BoxDecoration(
-                    color: _showSimPanel
-                        ? AppColors.brandPrimary.withValues(alpha: 0.16)
-                        : cardBg,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: _showSimPanel ? AppColors.brandPrimary : cardBorder,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: 14,
-                        color: _showSimPanel
-                            ? AppColors.brandPrimary
-                            : secondaryText,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Preview',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: _showSimPanel ? primaryText : secondaryText,
-                        ),
+                    color: AppColors.paceRushRed,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.paceRushRed.withValues(alpha: 0.55),
+                        blurRadius: 6,
                       ),
                     ],
                   ),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            telemetry.profile.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+              color: secondaryText,
             ),
+          ),
         ],
       ),
     );
@@ -714,16 +658,14 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     required Color primaryText,
     required Color secondaryText,
   }) {
-    final statusColor = _statusColor(telemetry);
-    final targetWpm =
-        telemetry.isIntentionalPause ? 0.0 : telemetry.currentWpm;
+    final statusColor = _statusColor(telemetry, AppColors.brandPrimary);
 
     return SizedBox(
       key: HudScreen.wpmGaugeKey,
       width: 250,
       height: 250,
       child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: targetWpm),
+        tween: Tween<double>(end: telemetry.smoothedWpm),
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
         builder: (context, animatedWpm, child) {
@@ -801,9 +743,89 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     );
   }
 
+  Widget _buildLiveTranscriptBox({
+    required TelemetryEngineState telemetry,
+    required Color cardBg,
+    required Color cardBorder,
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
+    final bool hasTranscript = telemetry.liveTranscript.isNotEmpty;
+
+    return Container(
+      key: HudScreen.transcriptBoxKey,
+      width: double.infinity,
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cardBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'LIVE TRANSCRIPT',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.9,
+                  color: AppColors.brandPrimary,
+                ),
+              ),
+              if (telemetry.totalWords > 0)
+                Text(
+                  '${telemetry.totalWords} ${telemetry.totalWords == 1 ? 'word' : 'words'}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: secondaryText,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Expanded(
+            child: hasTranscript
+                ? SingleChildScrollView(
+                    controller: _transcriptScrollController,
+                    physics: const ClampingScrollPhysics(),
+                    child: Text(
+                      telemetry.liveTranscript,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        height: 1.35,
+                        color: primaryText,
+                      ),
+                    ),
+                  )
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Start speaking to see live transcript...',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontStyle: FontStyle.italic,
+                        color: secondaryText.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLiveStatsCard({
     required TelemetryEngineState telemetry,
-    required bool isDark,
     required Color cardBg,
     required Color cardBorder,
     required Color trackColor,
@@ -812,7 +834,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     required String timeReadout,
     required String inZoneReadout,
   }) {
-    final statusColor = _statusColor(telemetry);
+    final statusColor = _statusColor(telemetry, AppColors.brandPrimary);
 
     return Container(
       width: double.infinity,
@@ -847,6 +869,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
               _LiveMicWaveformIndicator(
                 color: statusColor,
                 pillBg: trackColor,
+                rmsLevel: telemetry.voiceRmsLevel,
                 isPaused: telemetry.isIntentionalPause,
                 isAltPhase: telemetry.pulseAltPhase,
               ),
@@ -905,115 +928,6 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSimulationControls({
-    required TelemetryEngineState telemetry,
-    required Color cardBg,
-    required Color cardBorder,
-    required Color trackColor,
-    required Color primaryText,
-    required Color secondaryText,
-  }) {
-    final profile = telemetry.profile;
-    final slowSample = (profile.minWpm - 22).clamp(70, 300);
-    final targetSample =
-        ((profile.minWpm + profile.maxWpm) ~/ 2).clamp(70, 300);
-    final rushSample = (profile.rushThreshold + 14).clamp(90, 300);
-    final sliderMax = math.max(profile.rushThreshold + 45, 220).toDouble();
-    final statusColor = _statusColor(telemetry);
-    final controller = ref.read(telemetryEngineProvider.notifier);
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _SimPresetChip(
-                label: 'Slow',
-                isActive: !telemetry.isIntentionalPause &&
-                    telemetry.displayWpm < profile.minWpm,
-                activeColor: AppColors.paceSlowBlue,
-                inactiveBg: trackColor,
-                inactiveTextColor: secondaryText,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  controller.applySimulatedPace(wpm: slowSample);
-                },
-              ),
-              const SizedBox(width: 6),
-              _SimPresetChip(
-                label: 'Target',
-                isActive: !telemetry.isIntentionalPause &&
-                    telemetry.displayWpm >= profile.minWpm &&
-                    telemetry.displayWpm <= profile.maxWpm,
-                activeColor: AppColors.paceTargetGreen,
-                inactiveBg: trackColor,
-                inactiveTextColor: secondaryText,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  controller.applySimulatedPace(wpm: targetSample);
-                },
-              ),
-              const SizedBox(width: 6),
-              _SimPresetChip(
-                label: 'Pause',
-                isActive: telemetry.isIntentionalPause,
-                activeColor: AppColors.paceTargetGreen,
-                inactiveBg: trackColor,
-                inactiveTextColor: secondaryText,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  controller.applySimulatedPace(
-                    wpm: telemetry.displayWpm,
-                    intentionalPause: true,
-                  );
-                },
-              ),
-              const SizedBox(width: 6),
-              _SimPresetChip(
-                label: 'Rush',
-                isActive: !telemetry.isIntentionalPause &&
-                    telemetry.displayWpm > profile.rushThreshold,
-                activeColor: AppColors.paceRushRed,
-                inactiveBg: trackColor,
-                inactiveTextColor: secondaryText,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  controller.applySimulatedPace(wpm: rushSample);
-                },
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderThemeData(
-              trackHeight: 3,
-              activeTrackColor: statusColor,
-              inactiveTrackColor: trackColor,
-              thumbColor: primaryText,
-              overlayColor: statusColor.withValues(alpha: 0.16),
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-            ),
-            child: Slider(
-              value: telemetry.currentWpm.clamp(60.0, sliderMax),
-              min: 60.0,
-              max: sliderMax,
-              onChanged: (value) {
-                controller.applySimulatedPace(wpm: value.round());
-              },
             ),
           ),
         ],
@@ -1098,21 +1012,31 @@ class _MetricColumn extends StatelessWidget {
 class _LiveMicWaveformIndicator extends StatelessWidget {
   final Color color;
   final Color pillBg;
+  final double rmsLevel;
   final bool isPaused;
   final bool isAltPhase;
 
   const _LiveMicWaveformIndicator({
     required this.color,
     required this.pillBg,
+    required this.rmsLevel,
     required this.isPaused,
     required this.isAltPhase,
   });
 
   @override
   Widget build(BuildContext context) {
+    final double gain = (rmsLevel * 8.0).clamp(0.0, 1.0);
     final List<double> heights = isPaused
         ? const [4, 4, 4, 4]
-        : (isAltPhase ? const [6, 12, 8, 10] : const [10, 7, 13, 6]);
+        : (gain > 0.05
+            ? [
+                4.0 + 7.0 * gain,
+                5.0 + 9.0 * gain,
+                4.0 + 8.0 * gain,
+                4.0 + 6.0 * gain,
+              ]
+            : (isAltPhase ? const [5, 7, 6, 5] : const [6, 5, 7, 5]));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1138,8 +1062,8 @@ class _LiveMicWaveformIndicator extends StatelessWidget {
                 return Padding(
                   padding: EdgeInsets.only(left: index == 0 ? 0 : 2),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeInOut,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
                     width: 2.5,
                     height: heights[index],
                     decoration: BoxDecoration(
@@ -1152,62 +1076,6 @@ class _LiveMicWaveformIndicator extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SimPresetChip extends StatelessWidget {
-  final String label;
-  final bool isActive;
-  final Color activeColor;
-  final Color inactiveBg;
-  final Color inactiveTextColor;
-  final VoidCallback onTap;
-
-  const _SimPresetChip({
-    required this.label,
-    required this.isActive,
-    required this.activeColor,
-    required this.inactiveBg,
-    required this.inactiveTextColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: isActive ? activeColor.withValues(alpha: 0.16) : inactiveBg,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isActive
-                    ? activeColor.withValues(alpha: 0.65)
-                    : Colors.transparent,
-              ),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: isActive ? activeColor : inactiveTextColor,
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

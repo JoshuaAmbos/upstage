@@ -20,8 +20,11 @@ class WebFallbackSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  Future<String> writeWavChunk(Uint8List wavBytes) async {
-    return 'web_chunk.wav';
+  Future<String> writeWavChunk(
+    Uint8List wavBytes, {
+    required int slotIndex,
+  }) async {
+    return slotIndex % 2 == 0 ? 'chunk_a.wav' : 'chunk_b.wav';
   }
 
   @override

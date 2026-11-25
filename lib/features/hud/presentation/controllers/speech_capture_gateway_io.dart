@@ -12,6 +12,7 @@ SpeechCaptureGateway createPlatformSpeechCaptureGateway() =>
 class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
   final WhisperController _whisperController = WhisperController();
   AudioRecorder? _recorder;
+  String? _cachedTempDirPath;
   bool _hasLoadedNativeModel = false;
 
   @override
@@ -59,9 +60,13 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  Future<String> writeWavChunk(Uint8List wavBytes) async {
-    final tempDir = await getTemporaryDirectory();
-    final wavPath = '${tempDir.path}/chunk.wav';
+  Future<String> writeWavChunk(
+    Uint8List wavBytes, {
+    required int slotIndex,
+  }) async {
+    _cachedTempDirPath ??= (await getTemporaryDirectory()).path;
+    final fileName = (slotIndex % 2 == 0) ? 'chunk_a.wav' : 'chunk_b.wav';
+    final wavPath = '$_cachedTempDirPath/$fileName';
     final wavFile = File(wavPath);
     await wavFile.writeAsBytes(wavBytes, flush: true);
     return wavPath;
@@ -76,6 +81,7 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
       lang: 'en',
       suppressNonSpeechTokens: true,
       noContext: true,
+      maxContext: 0,
       keepModelLoaded: true,
     );
     return result?.transcription.text;

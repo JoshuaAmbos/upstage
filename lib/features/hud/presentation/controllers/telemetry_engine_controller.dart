@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:collection';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,23 +22,11 @@ final speechCaptureGatewayProvider = Provider<SpeechCaptureGateway>((ref) {
 @immutable
 class HudSessionSeed {
   final SpeechProfile? profile;
-  final int? initialWpm;
-  final Duration initialElapsed;
-  final int initialPauseCount;
-  final int? initialInZonePercent;
-  final bool initialIsIntentionalPause;
   final bool autoTick;
-  final bool enableLiveAudio;
 
   const HudSessionSeed({
     this.profile,
-    this.initialWpm,
-    this.initialElapsed = Duration.zero,
-    this.initialPauseCount = 0,
-    this.initialInZonePercent,
-    this.initialIsIntentionalPause = false,
     this.autoTick = true,
-    this.enableLiveAudio = true,
   });
 
   @override
@@ -46,26 +34,11 @@ class HudSessionSeed {
     return identical(this, other) ||
         (other is HudSessionSeed &&
             other.profile == profile &&
-            other.initialWpm == initialWpm &&
-            other.initialElapsed == initialElapsed &&
-            other.initialPauseCount == initialPauseCount &&
-            other.initialInZonePercent == initialInZonePercent &&
-            other.initialIsIntentionalPause == initialIsIntentionalPause &&
-            other.autoTick == autoTick &&
-            other.enableLiveAudio == enableLiveAudio);
+            other.autoTick == autoTick);
   }
 
   @override
-  int get hashCode => Object.hash(
-        profile,
-        initialWpm,
-        initialElapsed,
-        initialPauseCount,
-        initialInZonePercent,
-        initialIsIntentionalPause,
-        autoTick,
-        enableLiveAudio,
-      );
+  int get hashCode => Object.hash(profile, autoTick);
 }
 
 final hudSessionSeedProvider = Provider<HudSessionSeed>((ref) {
@@ -79,15 +52,18 @@ class TelemetryEngineState {
   final bool isRecording;
   final bool permissionDenied;
   final String? statusBannerText;
-  final double currentWpm;
+  final double rawWpm;
+  final double smoothedWpm;
+  final double voiceRmsLevel;
   final int elapsedSeconds;
   final int totalWords;
   final int pauseCount;
   final bool isIntentionalPause;
   final double? paceConsistencyScore;
   final List<TelemetryPoint> telemetryPoints;
+  final String liveTranscript;
+  final String recentTranscript;
   final bool pulseAltPhase;
-  final bool isSimulationOverride;
 
   const TelemetryEngineState({
     required this.profile,
@@ -95,21 +71,26 @@ class TelemetryEngineState {
     this.isRecording = false,
     this.permissionDenied = false,
     this.statusBannerText,
-    this.currentWpm = 0.0,
+    this.rawWpm = 0.0,
+    this.smoothedWpm = 0.0,
+    this.voiceRmsLevel = 0.0,
     this.elapsedSeconds = 0,
     this.totalWords = 0,
     this.pauseCount = 0,
     this.isIntentionalPause = false,
     this.paceConsistencyScore,
     this.telemetryPoints = const [],
+    this.liveTranscript = '',
+    this.recentTranscript = '',
     this.pulseAltPhase = false,
-    this.isSimulationOverride = false,
   });
 
-  int get displayWpm => currentWpm.round();
+  double get currentWpm => smoothedWpm;
+
+  int get displayWpm => smoothedWpm.round();
 
   double get peakWpm {
-    double peak = currentWpm;
+    double peak = smoothedWpm;
     for (final p in telemetryPoints) {
       if (p.instantWpm > peak) peak = p.instantWpm;
     }
@@ -123,16 +104,18 @@ class TelemetryEngineState {
     bool? permissionDenied,
     String? statusBannerText,
     bool clearStatusBanner = false,
-    double? currentWpm,
+    double? rawWpm,
+    double? smoothedWpm,
+    double? voiceRmsLevel,
     int? elapsedSeconds,
     int? totalWords,
     int? pauseCount,
     bool? isIntentionalPause,
     double? paceConsistencyScore,
-    bool resetConsistency = false,
     List<TelemetryPoint>? telemetryPoints,
+    String? liveTranscript,
+    String? recentTranscript,
     bool? pulseAltPhase,
-    bool? isSimulationOverride,
   }) {
     return TelemetryEngineState(
       profile: profile ?? this.profile,
@@ -142,19 +125,34 @@ class TelemetryEngineState {
       statusBannerText: clearStatusBanner
           ? null
           : (statusBannerText ?? this.statusBannerText),
-      currentWpm: currentWpm ?? this.currentWpm,
+      rawWpm: rawWpm ?? this.rawWpm,
+      smoothedWpm: smoothedWpm ?? this.smoothedWpm,
+      voiceRmsLevel: voiceRmsLevel ?? this.voiceRmsLevel,
       elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
       totalWords: totalWords ?? this.totalWords,
       pauseCount: pauseCount ?? this.pauseCount,
       isIntentionalPause: isIntentionalPause ?? this.isIntentionalPause,
-      paceConsistencyScore: resetConsistency
-          ? null
-          : (paceConsistencyScore ?? this.paceConsistencyScore),
+      paceConsistencyScore: paceConsistencyScore ?? this.paceConsistencyScore,
       telemetryPoints: telemetryPoints ?? this.telemetryPoints,
+      liveTranscript: liveTranscript ?? this.liveTranscript,
+      recentTranscript: recentTranscript ?? this.recentTranscript,
       pulseAltPhase: pulseAltPhase ?? this.pulseAltPhase,
-      isSimulationOverride: isSimulationOverride ?? this.isSimulationOverride,
     );
   }
+}
+
+class _CapturedPcmChunk {
+  final Uint8List pcmBytes;
+  final DateTime chunkStart;
+  final DateTime chunkEnd;
+  final PcmVoiceMetrics voiceMetrics;
+
+  const _CapturedPcmChunk({
+    required this.pcmBytes,
+    required this.chunkStart,
+    required this.chunkEnd,
+    required this.voiceMetrics,
+  });
 }
 
 final telemetryEngineProvider = NotifierProvider<TelemetryEngineController,
@@ -171,21 +169,36 @@ final telemetryEngineProvider = NotifierProvider<TelemetryEngineController,
 
 class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   final BytesBuilder _pcmBuffer = BytesBuilder(copy: false);
+  final Queue<_CapturedPcmChunk> _pendingChunks = Queue<_CapturedPcmChunk>();
   final List<DateTime> _wordTimestamps = <DateTime>[];
   final List<TelemetryPoint> _recordedPoints = <TelemetryPoint>[];
+  final StringBuffer _transcriptBuffer = StringBuffer();
 
   StreamSubscription<Uint8List>? _audioStreamSub;
   SpeechCaptureGateway? _gateway;
   Timer? _chunkTimer;
-  Timer? _slidingWindowTimer;
+  Timer? _smoothingTimer;
   Timer? _secondTimer;
 
-  DateTime? _lastWordTimestamp;
+  DateTime? _currentChunkStartedAt;
+  DateTime? _firstSpeechTimestamp;
+  DateTime? _lastVoiceActivityTime;
   DateTime? _sessionStartedAt;
+  DateTime _clockAnchor = DateTime.now();
+  int _virtualElapsedMs = 0;
+  int _nextChunkSlot = 0;
+  bool _hasDetectedSpeech = false;
   bool _pauseCountedForSilence = false;
-  bool _isTranscribingChunk = false;
+  bool _isDrainingQueue = false;
   bool _disposed = false;
   bool _sessionActive = false;
+
+  DateTime _now() {
+    final wall = DateTime.now();
+    final virtualTime =
+        _clockAnchor.add(Duration(milliseconds: _virtualElapsedMs));
+    return wall.isAfter(virtualTime) ? wall : virtualTime;
+  }
 
   @override
   TelemetryEngineState build() {
@@ -199,46 +212,37 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
         activeProfileAsync.value ??
         SpeechProfile.defaultCapstone();
 
-    _cancelTimersAndStream();
-    _pcmBuffer.clear();
-    _wordTimestamps.clear();
-    _recordedPoints.clear();
-    _lastWordTimestamp = null;
-    _pauseCountedForSilence = false;
-    _isTranscribingChunk = false;
-    _sessionStartedAt = DateTime.now().subtract(seed.initialElapsed);
+    _resetSessionBuffers();
+    _clockAnchor = DateTime.now();
+    _virtualElapsedMs = 0;
+    _sessionStartedAt = _clockAnchor;
     _sessionActive = true;
 
-    final int defaultMidpoint =
-        (resolvedProfile.minWpm + resolvedProfile.maxWpm) ~/ 2;
-    final double startingWpm =
-        (seed.initialWpm ?? defaultMidpoint).toDouble();
-    final bool hasExplicitOverride =
-        seed.initialWpm != null || seed.initialIsIntentionalPause;
-
     _enableWakelock();
-    if (seed.autoTick) {
-      _startSecondTicker();
-    }
-    if (seed.enableLiveAudio) {
-      Future.microtask(() => _bootAudioPipeline(seed, hasExplicitOverride));
-    }
+    Future.microtask(() => _bootAudioPipeline(seed));
 
     return TelemetryEngineState(
       profile: resolvedProfile,
-      currentWpm: startingWpm,
-      elapsedSeconds: seed.initialElapsed.inSeconds,
-      pauseCount: seed.initialPauseCount,
-      isIntentionalPause: seed.initialIsIntentionalPause,
-      paceConsistencyScore: seed.initialInZonePercent?.toDouble(),
-      isSimulationOverride: hasExplicitOverride,
     );
   }
 
-  Future<void> _bootAudioPipeline(
-    HudSessionSeed seed,
-    bool hasExplicitOverride,
-  ) async {
+  void _resetSessionBuffers() {
+    _cancelTimersAndStream();
+    _pcmBuffer.clear();
+    _pendingChunks.clear();
+    _wordTimestamps.clear();
+    _recordedPoints.clear();
+    _transcriptBuffer.clear();
+    _currentChunkStartedAt = null;
+    _firstSpeechTimestamp = null;
+    _lastVoiceActivityTime = null;
+    _nextChunkSlot = 0;
+    _hasDetectedSpeech = false;
+    _pauseCountedForSilence = false;
+    _isDrainingQueue = false;
+  }
+
+  Future<void> _bootAudioPipeline(HudSessionSeed seed) async {
     if (_disposed || !_sessionActive) return;
 
     final gateway = ref.read(speechCaptureGatewayProvider);
@@ -246,9 +250,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     if (_disposed || !_sessionActive) return;
 
     if (access == MicrophoneAccessResult.denied) {
-      _secondTimer?.cancel();
       state = state.copyWith(
-        currentWpm: hasExplicitOverride ? state.currentWpm : 0.0,
         permissionDenied: true,
         isInitializingModel: false,
         isRecording: false,
@@ -258,12 +260,20 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     }
 
     if (access == MicrophoneAccessResult.unavailableInEnvironment) {
-      state = state.copyWith(isSimulationOverride: true);
+      state = state.copyWith(
+        permissionDenied: false,
+        isInitializingModel: false,
+        isRecording: false,
+        statusBannerText:
+            'Offline Whisper speech capture requires a native mobile or desktop build.',
+      );
+      if (seed.autoTick) {
+        _startSecondTicker();
+      }
       return;
     }
 
     state = state.copyWith(
-      currentWpm: hasExplicitOverride ? state.currentWpm : 0.0,
       permissionDenied: false,
       isInitializingModel: true,
       statusBannerText: 'Preparing speech model...',
@@ -276,11 +286,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       final stream = await gateway.startPcmStream();
       if (_disposed || !_sessionActive) return;
 
-      _audioStreamSub = stream.listen((Uint8List chunk) {
-        if (_sessionActive && chunk.isNotEmpty) {
-          _pcmBuffer.add(chunk);
-        }
-      });
+      _currentChunkStartedAt = _now();
+      _audioStreamSub = stream.listen(_onPcmFrame);
 
       state = state.copyWith(
         isInitializingModel: false,
@@ -289,7 +296,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       );
 
       if (seed.autoTick) {
-        _startSlidingWindowTicker();
+        _startSmoothingAndPauseTicker();
         _startSecondTicker();
         _startChunkSlicer();
       }
@@ -298,85 +305,177 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       state = state.copyWith(
         isInitializingModel: false,
         isRecording: false,
-        statusBannerText: 'Live mic unavailable — preview mode active',
+        statusBannerText: 'Unable to start microphone stream.',
       );
+    }
+  }
+
+  void _onPcmFrame(Uint8List frame) {
+    if (_disposed || !_sessionActive || frame.isEmpty) return;
+
+    final now = _now();
+    _currentChunkStartedAt ??= now;
+    _pcmBuffer.add(frame);
+
+    final double frameRms = TelemetryCalculator.computePcm16Rms(frame);
+    if (frameRms >= TelemetryCalculator.speechRmsThreshold) {
+      _lastVoiceActivityTime = now;
+      _firstSpeechTimestamp ??= now;
+      _hasDetectedSpeech = true;
+      _pauseCountedForSilence = false;
+
+      if (state.isIntentionalPause) {
+        state = state.copyWith(
+          isIntentionalPause: false,
+          voiceRmsLevel: frameRms,
+        );
+        return;
+      }
+    }
+
+    if ((frameRms - state.voiceRmsLevel).abs() >= 0.015) {
+      state = state.copyWith(voiceRmsLevel: frameRms);
     }
   }
 
   void _startChunkSlicer() {
     _chunkTimer?.cancel();
-    _chunkTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      _processBufferedAudioChunk();
+    _chunkTimer = Timer.periodic(TelemetryCalculator.chunkDuration, (_) {
+      _sliceAndQueueCurrentChunk();
     });
   }
 
-  Future<void> _processBufferedAudioChunk() async {
-    if (_disposed || !_sessionActive || _isTranscribingChunk) return;
-    if (_pcmBuffer.length == 0) return;
+  void _sliceAndQueueCurrentChunk() {
+    if (_disposed || !_sessionActive) return;
+    if (_pcmBuffer.length == 0) {
+      _currentChunkStartedAt = _now();
+      return;
+    }
 
-    _isTranscribingChunk = true;
-    final Uint8List rawPcm = _pcmBuffer.takeBytes();
+    final DateTime now = _now();
+    final DateTime chunkStart =
+        _currentChunkStartedAt ?? now.subtract(TelemetryCalculator.chunkDuration);
+    final Uint8List drainedPcm = _pcmBuffer.takeBytes();
+    _currentChunkStartedAt = now;
+
+    final PcmVoiceMetrics voiceMetrics =
+        TelemetryCalculator.analyzeChunkVoiceActivity(drainedPcm);
+    if (!voiceMetrics.hasSpeech) {
+      return;
+    }
+
+    if (_pendingChunks.length >= 3) {
+      _pendingChunks.removeFirst();
+    }
+    _pendingChunks.addLast(
+      _CapturedPcmChunk(
+        pcmBytes: drainedPcm,
+        chunkStart: chunkStart,
+        chunkEnd: now,
+        voiceMetrics: voiceMetrics,
+      ),
+    );
+
+    _drainTranscriptionQueue();
+  }
+
+  Future<void> _drainTranscriptionQueue() async {
+    if (_isDrainingQueue || _disposed || !_sessionActive) return;
+    _isDrainingQueue = true;
 
     try {
-      final gateway = ref.read(speechCaptureGatewayProvider);
-      final wavBytes = TelemetryCalculator.wrapPcm16AsWav(rawPcm);
-      final wavPath = await gateway.writeWavChunk(wavBytes);
+      while (_pendingChunks.isNotEmpty && !_disposed && _sessionActive) {
+        final chunk = _pendingChunks.removeFirst();
+        final int slot = _nextChunkSlot;
+        _nextChunkSlot = (_nextChunkSlot + 1) % 2;
 
-      final rawTranscript = await gateway.transcribeWavFile(wavPath);
-      if (_disposed || !_sessionActive || rawTranscript == null) return;
+        final gateway = ref.read(speechCaptureGatewayProvider);
+        final wavBytes = TelemetryCalculator.wrapPcm16AsWav(chunk.pcmBytes);
+        final wavPath = await gateway.writeWavChunk(wavBytes, slotIndex: slot);
+        if (_disposed || !_sessionActive) break;
 
-      final words = TelemetryCalculator.extractSpokenWords(rawTranscript);
-      if (words.isNotEmpty) {
-        final now = DateTime.now();
-        final newTimestamps = TelemetryCalculator.distributeWordTimestamps(
-          wordCount: words.length,
-          chunkEnd: now,
+        final rawTranscript = await gateway.transcribeWavFile(wavPath);
+        if (_disposed || !_sessionActive || rawTranscript == null) continue;
+
+        final words = TelemetryCalculator.extractSpokenWords(
+          rawTranscript,
+          chunkPeakRms: chunk.voiceMetrics.peakFrameRms,
         );
-        _wordTimestamps.addAll(newTimestamps);
-        _lastWordTimestamp = newTimestamps.last;
-        _pauseCountedForSilence = false;
+        if (words.isEmpty) continue;
+
+        final phrase = words.join(' ');
+        if (_transcriptBuffer.isNotEmpty) {
+          _transcriptBuffer.write(' ');
+        }
+        _transcriptBuffer.write(phrase);
+        final fullTranscript = _transcriptBuffer.toString();
+
+        _firstSpeechTimestamp ??= chunk.chunkStart;
+        final timestamps = TelemetryCalculator.distributeWordTimestamps(
+          wordCount: words.length,
+          chunkStart: chunk.chunkStart,
+          chunkEnd: chunk.chunkEnd,
+          firstVoicedFraction: chunk.voiceMetrics.firstVoicedFraction,
+          lastVoicedFraction: chunk.voiceMetrics.lastVoicedFraction,
+        );
+        _wordTimestamps.addAll(timestamps);
 
         state = state.copyWith(
           totalWords: state.totalWords + words.length,
-          isSimulationOverride: false,
+          liveTranscript: fullTranscript,
+          recentTranscript: phrase,
         );
       }
     } catch (_) {
     } finally {
-      _isTranscribingChunk = false;
+      _isDrainingQueue = false;
     }
   }
 
-  void _startSlidingWindowTicker() {
-    _slidingWindowTimer?.cancel();
-    _slidingWindowTimer =
-        Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (_disposed || !_sessionActive || state.isSimulationOverride) return;
+  void _startSmoothingAndPauseTicker() {
+    _smoothingTimer?.cancel();
+    _smoothingTimer =
+        Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (_disposed || !_sessionActive) return;
 
-      final evaluation = TelemetryCalculator.evaluateWindow(
+      _virtualElapsedMs += 200;
+      final now = _now();
+      final double rawWpm = TelemetryCalculator.computeAdaptiveRawWpm(
         wordTimestamps: _wordTimestamps,
-        now: DateTime.now(),
-        lastWordTimestamp: _lastWordTimestamp,
+        now: now,
+        firstSpeechTimestamp: _firstSpeechTimestamp,
+      );
+      final double nextSmoothed = TelemetryCalculator.applyEmaSmoothing(
+        currentSmoothedWpm: state.smoothedWpm,
+        targetRawWpm: rawWpm,
+      );
+
+      final pauseEval = TelemetryCalculator.evaluateVoicePause(
+        now: now,
+        lastVoiceActivityTime: _lastVoiceActivityTime,
+        hasDetectedSpeech: _hasDetectedSpeech,
         pauseAlreadyCountedForSilence: _pauseCountedForSilence,
       );
 
-      int nextPauses = state.pauseCount;
-      if (evaluation.didIncrementPause) {
+      int nextPauseCount = state.pauseCount;
+      if (pauseEval.didIncrementPause) {
         _pauseCountedForSilence = true;
-        nextPauses += 1;
+        nextPauseCount += 1;
       }
 
-      final wpmChanged =
-          (evaluation.currentWpm - state.currentWpm).abs() >= 0.25;
-      final pauseStateChanged =
-          evaluation.isIntentionalPause != state.isIntentionalPause;
-      final pauseCountChanged = nextPauses != state.pauseCount;
+      final bool wpmChanged =
+          (nextSmoothed - state.smoothedWpm).abs() >= 0.05 ||
+              (rawWpm - state.rawWpm).abs() >= 0.05;
+      final bool pauseStateChanged =
+          pauseEval.isIntentionalPause != state.isIntentionalPause;
+      final bool pauseCountChanged = nextPauseCount != state.pauseCount;
 
       if (wpmChanged || pauseStateChanged || pauseCountChanged) {
         state = state.copyWith(
-          currentWpm: evaluation.currentWpm,
-          isIntentionalPause: evaluation.isIntentionalPause,
-          pauseCount: nextPauses,
+          rawWpm: rawWpm,
+          smoothedWpm: nextSmoothed,
+          isIntentionalPause: pauseEval.isIntentionalPause,
+          pauseCount: nextPauseCount,
         );
       }
     });
@@ -388,7 +487,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       if (_disposed || !_sessionActive) return;
 
       final nextElapsed = state.elapsedSeconds + 1;
-      final recordedWpm = state.isIntentionalPause ? 0.0 : state.currentWpm;
+      final recordedWpm = state.isIntentionalPause ? 0.0 : state.smoothedWpm;
       final point = TelemetryPoint(
         secondOffset: nextElapsed,
         instantWpm: recordedWpm,
@@ -410,35 +509,10 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     });
   }
 
-  void applySimulatedPace({
-    required int wpm,
-    bool intentionalPause = false,
-  }) {
-    final nextPauseCount = (intentionalPause && !state.isIntentionalPause)
-        ? state.pauseCount + 1
-        : state.pauseCount;
-
-    double? nextConsistency = state.paceConsistencyScore;
-    if (!intentionalPause && nextConsistency == null) {
-      nextConsistency =
-          (wpm >= state.profile.minWpm && wpm <= state.profile.maxWpm)
-              ? 88.0
-              : 64.0;
-    }
-
-    state = state.copyWith(
-      currentWpm: wpm.toDouble(),
-      isIntentionalPause: intentionalPause,
-      pauseCount: nextPauseCount,
-      paceConsistencyScore: nextConsistency,
-      isSimulationOverride: true,
-    );
-  }
-
   Future<void> retryMicrophonePermission() async {
     final seed = ref.read(hudSessionSeedProvider);
     _sessionActive = true;
-    await _bootAudioPipeline(seed, false);
+    await _bootAudioPipeline(seed);
   }
 
   Future<void> openMicrophoneSettings() async {
@@ -446,6 +520,9 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   }
 
   Future<void> haltCapture() async {
+    if (_sessionActive && _pcmBuffer.length > 0) {
+      _sliceAndQueueCurrentChunk();
+    }
     _sessionActive = false;
     _cancelTimersAndStream();
     _disableWakelock();
@@ -469,15 +546,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       profile: profile,
       totalWords: state.totalWords,
       elapsedSeconds: state.elapsedSeconds,
-      fallbackWpm: state.currentWpm,
+      fallbackWpm: state.smoothedWpm,
     );
-
-    final effectiveTotalWords = state.totalWords > 0
-        ? state.totalWords
-        : math.max(
-            0,
-            ((stats.averageWpm * state.elapsedSeconds) / 60.0).round(),
-          );
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final startMs = _sessionStartedAt?.millisecondsSinceEpoch ??
@@ -488,7 +558,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       profileId: profile.id,
       startTimestamp: startMs,
       actualDurationSeconds: state.elapsedSeconds,
-      totalWords: effectiveTotalWords,
+      totalWords: state.totalWords,
       averageWpm: stats.averageWpm,
       pauseCount: state.pauseCount,
       paceConsistencyScore: stats.paceConsistencyScore,
@@ -517,8 +587,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
   void _cancelTimersAndStream() {
     _chunkTimer?.cancel();
     _chunkTimer = null;
-    _slidingWindowTimer?.cancel();
-    _slidingWindowTimer = null;
+    _smoothingTimer?.cancel();
+    _smoothingTimer = null;
     _secondTimer?.cancel();
     _secondTimer = null;
     _audioStreamSub?.cancel();

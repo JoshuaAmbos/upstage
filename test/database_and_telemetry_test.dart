@@ -24,6 +24,14 @@ Future<Database> _createInMemorySqlite() async {
   );
 }
 
+Uint8List _generatePcm16Samples(List<int> samples) {
+  final byteData = ByteData(samples.length * 2);
+  for (int i = 0; i < samples.length; i++) {
+    byteData.setInt16(i * 2, samples[i], Endian.little);
+  }
+  return byteData.buffer.asUint8List();
+}
+
 void main() {
   group('SQLite DbHelper & Riverpod Providers', () {
     test('Seeds default Capstone Defense profile and enforces foreign key cascade',
@@ -149,7 +157,7 @@ void main() {
     });
   });
 
-  group('TelemetryCalculator', () {
+  group('TelemetryCalculator VAD, Adaptive Window & EMA', () {
     test('Builds valid 44-byte RIFF WAVE PCM16 header', () {
       final pcm = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]);
       final wav = TelemetryCalculator.wrapPcm16AsWav(pcm);
@@ -168,57 +176,89 @@ void main() {
       expect(bd.getUint32(40, Endian.little), pcm.length);
     });
 
-    test('Strips Whisper hallucination tags and evaluates 7s WPM & pause window',
+    test('Computes PCM16 RMS and skips silent audio chunks via VAD gate', () {
+      final silentPcm = _generatePcm16Samples(List<int>.filled(3200, 18));
+      final silentMetrics =
+          TelemetryCalculator.analyzeChunkVoiceActivity(silentPcm);
+      expect(silentMetrics.hasSpeech, isFalse);
+
+      final halfVoicedSamples = <int>[
+        ...List<int>.filled(1600, 3500),
+        ...List<int>.filled(1600, 10),
+      ];
+      final voicedPcm = _generatePcm16Samples(halfVoicedSamples);
+      final voicedMetrics =
+          TelemetryCalculator.analyzeChunkVoiceActivity(voicedPcm);
+      expect(voicedMetrics.hasSpeech, isTrue);
+      expect(voicedMetrics.firstVoicedFraction, 0.0);
+      expect(voicedMetrics.lastVoicedFraction, closeTo(0.5, 0.05));
+    });
+
+    test(
+        'Fixes cold-start denominator, applies EMA smoothing, and tracks live pauses',
         () {
       final words = TelemetryCalculator.extractSpokenWords(
-        '[BLANK_AUDIO] Good evening panel (clears throat) welcome today [Music]',
+        '[BLANK_AUDIO] Good evening panel (clears throat) welcome today ... [Music]',
       );
       expect(words, ['Good', 'evening', 'panel', 'welcome', 'today']);
 
-      final t0 = DateTime(2026, 11, 25, 10, 0, 10);
+      expect(
+        TelemetryCalculator.extractSpokenWords(
+          'Thank you.',
+          chunkPeakRms: 0.013,
+        ),
+        isEmpty,
+      );
+
+      final chunkStart = DateTime(2026, 11, 25, 10, 0, 0);
+      final chunkEnd = chunkStart.add(const Duration(milliseconds: 2200));
       final timestamps = TelemetryCalculator.distributeWordTimestamps(
-        wordCount: 14,
-        chunkEnd: t0,
+        wordCount: 6,
+        chunkStart: chunkStart,
+        chunkEnd: chunkEnd,
       );
-      expect(timestamps.length, 14);
-      expect(timestamps.last, t0);
+      expect(timestamps.length, 6);
 
-      final evalActive = TelemetryCalculator.evaluateWindow(
-        wordTimestamps: timestamps,
-        now: t0.add(const Duration(milliseconds: 500)),
-        lastWordTimestamp: t0,
+      final earlyRawWpm = TelemetryCalculator.computeAdaptiveRawWpm(
+        wordTimestamps: List<DateTime>.from(timestamps),
+        now: chunkStart.add(const Duration(milliseconds: 2500)),
+        firstSpeechTimestamp: chunkStart,
+      );
+      expect(earlyRawWpm, closeTo(144.0, 0.01));
+
+      double smoothed = 0.0;
+      for (int i = 0; i < 8; i++) {
+        smoothed = TelemetryCalculator.applyEmaSmoothing(
+          currentSmoothedWpm: smoothed,
+          targetRawWpm: earlyRawWpm,
+        );
+      }
+      expect(smoothed, greaterThan(125.0));
+      expect(
+        TelemetryCalculator.applyEmaSmoothing(
+          currentSmoothedWpm: 0.8,
+          targetRawWpm: 0.0,
+        ),
+        0.0,
+      );
+
+      final pauseFirst = TelemetryCalculator.evaluateVoicePause(
+        now: chunkEnd.add(const Duration(milliseconds: 2400)),
+        lastVoiceActivityTime: chunkEnd,
+        hasDetectedSpeech: true,
         pauseAlreadyCountedForSilence: false,
       );
-      expect(evalActive.currentWpm, closeTo(120.0, 0.01));
-      expect(evalActive.isIntentionalPause, isFalse);
-      expect(evalActive.didIncrementPause, isFalse);
+      expect(pauseFirst.isIntentionalPause, isTrue);
+      expect(pauseFirst.didIncrementPause, isTrue);
 
-      final evalPauseFirst = TelemetryCalculator.evaluateWindow(
-        wordTimestamps: timestamps,
-        now: t0.add(const Duration(milliseconds: 2500)),
-        lastWordTimestamp: t0,
-        pauseAlreadyCountedForSilence: false,
-      );
-      expect(evalPauseFirst.isIntentionalPause, isTrue);
-      expect(evalPauseFirst.didIncrementPause, isTrue);
-
-      final evalPauseDebounced = TelemetryCalculator.evaluateWindow(
-        wordTimestamps: timestamps,
-        now: t0.add(const Duration(milliseconds: 3200)),
-        lastWordTimestamp: t0,
+      final pauseDebounced = TelemetryCalculator.evaluateVoicePause(
+        now: chunkEnd.add(const Duration(milliseconds: 3100)),
+        lastVoiceActivityTime: chunkEnd,
+        hasDetectedSpeech: true,
         pauseAlreadyCountedForSilence: true,
       );
-      expect(evalPauseDebounced.isIntentionalPause, isTrue);
-      expect(evalPauseDebounced.didIncrementPause, isFalse);
-
-      final evalAfterWindow = TelemetryCalculator.evaluateWindow(
-        wordTimestamps: timestamps,
-        now: t0.add(const Duration(seconds: 8)),
-        lastWordTimestamp: t0,
-        pauseAlreadyCountedForSilence: true,
-      );
-      expect(evalAfterWindow.currentWpm, 0.0);
-      expect(evalAfterWindow.isIntentionalPause, isFalse);
+      expect(pauseDebounced.isIntentionalPause, isTrue);
+      expect(pauseDebounced.didIncrementPause, isFalse);
     });
   });
 }

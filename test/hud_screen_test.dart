@@ -38,14 +38,25 @@ TachometerPainter _extractTachometerPainter(WidgetTester tester) {
       .first;
 }
 
+Uint8List _pcmFrame({required int sampleAmplitude, int sampleCount = 1600}) {
+  final bd = ByteData(sampleCount * 2);
+  for (int i = 0; i < sampleCount; i++) {
+    bd.setInt16(i * 2, sampleAmplitude, Endian.little);
+  }
+  return bd.buffer.asUint8List();
+}
+
 class _FakeSpeechGateway implements SpeechCaptureGateway {
   final MicrophoneAccessResult accessResult;
   final Completer<void>? modelInitCompleter;
   final StreamController<Uint8List> streamController =
       StreamController<Uint8List>.broadcast();
+  final List<int> writtenSlots = <int>[];
+  final List<String> queuedTranscripts = <String>[];
+  int transcribeCallCount = 0;
 
   _FakeSpeechGateway({
-    this.accessResult = MicrophoneAccessResult.unavailableInEnvironment,
+    this.accessResult = MicrophoneAccessResult.granted,
     this.modelInitCompleter,
   });
 
@@ -64,11 +75,20 @@ class _FakeSpeechGateway implements SpeechCaptureGateway {
   Future<Stream<Uint8List>> startPcmStream() async => streamController.stream;
 
   @override
-  Future<String> writeWavChunk(Uint8List wavBytes) async =>
-      '/tmp/test_chunk.wav';
+  Future<String> writeWavChunk(
+    Uint8List wavBytes, {
+    required int slotIndex,
+  }) async {
+    writtenSlots.add(slotIndex);
+    return slotIndex % 2 == 0 ? '/tmp/chunk_a.wav' : '/tmp/chunk_b.wav';
+  }
 
   @override
-  Future<String?> transcribeWavFile(String wavPath) async => null;
+  Future<String?> transcribeWavFile(String wavPath) async {
+    transcribeCallCount += 1;
+    if (queuedTranscripts.isEmpty) return '';
+    return queuedTranscripts.removeAt(0);
+  }
 
   @override
   Future<void> stopRecording() async {}
@@ -103,34 +123,51 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('HudScreen adapts dynamically to Dark Mode and Light Mode',
+  testWidgets(
+      'HudScreen adapts to Dark/Light Mode, removes simulation UI, and shows transcript box',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
+    final gateway = _FakeSpeechGateway();
+    addTearDown(gateway.releaseResources);
+
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const HudScreen(
-          enableSimulationControls: false,
-          autoTick: false,
+      ProviderScope(
+        overrides: [
+          speechCaptureGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HudScreen(autoTick: false),
         ),
       ),
+    );
+    await tester.pump();
+
+    expect(find.text('Preview'), findsNothing);
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('LIVE TRANSCRIPT'), findsOneWidget);
+    expect(
+      find.text('Start speaking to see live transcript...'),
+      findsOneWidget,
     );
 
     Scaffold scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, AppColors.darkLevel0);
     expect(_extractTachometerPainter(tester).trackColor, AppColors.darkLevel2);
-    expect(find.text('142'), findsOneWidget);
-    expect(find.text('TARGET ZONE'), findsOneWidget);
+    expect(find.text('0'), findsWidgets);
+    expect(find.text('LISTENING'), findsOneWidget);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: const HudScreen(
-          enableSimulationControls: false,
-          autoTick: false,
+      ProviderScope(
+        overrides: [
+          speechCaptureGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const HudScreen(autoTick: false),
         ),
       ),
     );
@@ -145,48 +182,65 @@ void main() {
     expect(find.text('00:00 / 10:00'), findsOneWidget);
   });
 
-  testWidgets('HudScreen updates peripheral border and status pill across states',
+  testWidgets(
+      'Live PCM stream skips silence, alternates double buffers, updates transcript, EMA WPM & borders',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
+    final gateway = _FakeSpeechGateway();
+    addTearDown(gateway.releaseResources);
+
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: const HudScreen(
-          enableSimulationControls: true,
-          initiallyExpandSimulation: true,
-          autoTick: false,
+      ProviderScope(
+        overrides: [
+          speechCaptureGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HudScreen(),
         ),
       ),
     );
+    await tester.pump();
 
-    expect(find.text('TARGET ZONE'), findsOneWidget);
-    expect(
-      (_extractPeripheralBorder(tester) as Border).top.color,
-      Colors.transparent,
+    gateway.streamController.add(_pcmFrame(sampleAmplitude: 12));
+    await tester.pump(const Duration(milliseconds: 2200));
+    expect(gateway.transcribeCallCount, 0);
+
+    gateway.queuedTranscripts.add(
+      '[BLANK_AUDIO] Good morning esteemed panel members welcome',
     );
+    gateway.streamController.add(_pcmFrame(sampleAmplitude: 4200));
+    await tester.pump(const Duration(milliseconds: 1200));
+    gateway.streamController.add(_pcmFrame(sampleAmplitude: 4200));
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.text('Slow'));
-    await tester.pumpAndSettle();
-    expect(find.text('SPEED UP'), findsOneWidget);
+    expect(gateway.transcribeCallCount, 1);
+    expect(gateway.writtenSlots, [0]);
     expect(
-      (_extractPeripheralBorder(tester) as Border).top.color,
-      Colors.transparent,
+      find.text('Good morning esteemed panel members welcome'),
+      findsOneWidget,
     );
+    expect(find.text('6 words'), findsOneWidget);
 
-    await tester.tap(find.text('Pause'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1200));
     expect(find.text('PAUSE +1'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
       AppColors.paceTargetGreen.withValues(alpha: 0.65),
     );
 
-    await tester.tap(find.text('Rush'));
-    await tester.pumpAndSettle();
+    gateway.queuedTranscripts.add(
+      'we built a fast real time offline speech pacing monitor for rehearsals today now speaking quickly',
+    );
+    gateway.streamController.add(_pcmFrame(sampleAmplitude: 5000));
+    await tester.pump(const Duration(milliseconds: 2200));
+    await tester.pump(const Duration(milliseconds: 1600));
+
+    expect(gateway.writtenSlots, [0, 1]);
     expect(find.text('SLOW DOWN'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
@@ -204,6 +258,7 @@ void main() {
     final deniedGateway = _FakeSpeechGateway(
       accessResult: MicrophoneAccessResult.denied,
     );
+    addTearDown(deniedGateway.releaseResources);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -225,6 +280,7 @@ void main() {
       accessResult: MicrophoneAccessResult.granted,
       modelInitCompleter: initCompleter,
     );
+    addTearDown(loadingGateway.releaseResources);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -246,7 +302,7 @@ void main() {
   });
 
   testWidgets(
-      'Short session (<10s) prompts Save or Discard and saves session to SQLite',
+      'Short session (<10s) prompts Save or Discard and saves live words & WPM to SQLite',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -258,10 +314,14 @@ void main() {
     final dbHelper = await _openTestSqliteDb();
     addTearDown(() => dbHelper.close());
 
+    final gateway = _FakeSpeechGateway();
+    addTearDown(gateway.releaseResources);
+
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           dbHelperProvider.overrideWithValue(dbHelper),
+          speechCaptureGatewayProvider.overrideWithValue(gateway),
         ],
         child: MaterialApp(
           theme: AppTheme.darkTheme,
@@ -273,7 +333,6 @@ void main() {
 
     expect(find.text('Good day, Josh!'), findsOneWidget);
     expect(find.text('0 Runs'), findsOneWidget);
-    expect(find.text('No sessions recorded yet'), findsOneWidget);
 
     await tester.tap(find.text('Start Practice Session'));
     await tester.pumpAndSettle();
@@ -281,6 +340,10 @@ void main() {
     expect(find.byType(HudScreen), findsOneWidget);
     expect(find.text('Profiles'), findsNothing);
 
+    gateway.queuedTranscripts.add(
+      'Hello everyone welcome to our capstone presentation today morning',
+    );
+    gateway.streamController.add(_pcmFrame(sampleAmplitude: 4200));
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('00:04 / 10:00'), findsOneWidget);
 
@@ -296,12 +359,11 @@ void main() {
 
     expect(find.byType(HudScreen), findsNothing);
     expect(find.text('1 Run'), findsOneWidget);
-    expect(find.text('142 WPM'), findsWidgets);
-    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('135 WPM'), findsWidgets);
   });
 
   testWidgets(
-      'HomeScreen switches active profile and scopes stats, sessions, and deletion',
+      'HomeScreen switches active profile and scopes stats, sessions, and Settings',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -345,18 +407,24 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
+    final gateway = _FakeSpeechGateway();
+    addTearDown(gateway.releaseResources);
+
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const HudScreen(
-          enableSimulationControls: true,
-          initiallyExpandSimulation: true,
-          autoTick: false,
+      ProviderScope(
+        overrides: [
+          speechCaptureGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HudScreen(autoTick: false),
         ),
       ),
     );
+    await tester.pump();
 
     expect(tester.takeException(), isNull);
     expect(find.text('Session'), findsOneWidget);
+    expect(find.text('LIVE TRANSCRIPT'), findsOneWidget);
   });
 }
