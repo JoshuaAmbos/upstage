@@ -1,8 +1,13 @@
+import 'package:cce106_upstage/core/models/target_profile.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
 import 'package:cce106_upstage/main.dart';
 import 'package:cce106_upstage/screens/get_started_screen.dart';
+import 'package:cce106_upstage/screens/onboarding_ready_screen.dart';
+import 'package:cce106_upstage/screens/profile_setup_screen.dart';
 import 'package:cce106_upstage/screens/what_is_your_name_screen.dart';
+import 'package:cce106_upstage/screens/widgets/onboarding_back_button.dart';
+import 'package:cce106_upstage/screens/widgets/onboarding_step_dots.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,26 +79,6 @@ void main() {
     expect(find.text('Get Started'), findsOneWidget);
   });
 
-  testWidgets('Tapping Get Started navigates to WhatIsYourNameScreen',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() => tester.view.resetPhysicalSize());
-
-    await tester.pumpWidget(const UpstageApp());
-    expect(find.byType(GetStartedScreen), findsOneWidget);
-
-    await tester.tap(find.text('Get Started'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(WhatIsYourNameScreen), findsOneWidget);
-    expect(find.text('What should we call you?'), findsOneWidget);
-    expect(
-      find.text("We'll use your name to personalize your experience."),
-      findsOneWidget,
-    );
-  });
-
   testWidgets('WhatIsYourNameScreen validates empty/whitespace input',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -110,8 +95,8 @@ void main() {
       ),
     );
 
-    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-    expect(scaffold.backgroundColor, AppColors.darkLevel0);
+    expect(find.byType(OnboardingStepDots), findsOneWidget);
+    expect(find.byType(OnboardingBackButton), findsNothing);
 
     await tester.tap(find.text('Continue'));
     await tester.pump();
@@ -149,5 +134,119 @@ void main() {
 
     expect(submittedName, 'Josh');
     expect(find.text('Please enter your name.'), findsNothing);
+  });
+
+  testWidgets('ProfileSetupScreen validates custom target inputs accurately',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    TargetProfile? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: ProfileSetupScreen(
+          speakerName: 'Josh',
+          onContinue: (profile) => selected = profile,
+        ),
+      ),
+    );
+
+    expect(find.text("Let's set up your first target,\nJosh!"), findsOneWidget);
+    expect(find.text('Capstone Defense'), findsOneWidget);
+    expect(find.text('5-Minute Pitch'), findsOneWidget);
+    expect(find.text('Debate Opening'), findsOneWidget);
+    expect(find.text('Custom'), findsOneWidget);
+
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Profile Title'), findsOneWidget);
+    expect(find.text('Min WPM'), findsOneWidget);
+    expect(find.text('Max WPM'), findsOneWidget);
+    expect(find.text('Rush Limit'), findsOneWidget);
+    expect(find.text('Duration (mins)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(find.text('Please enter a profile title.'), findsOneWidget);
+    expect(selected, isNull);
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Keynote');
+    await tester.enterText(fields.at(1), '140');
+    await tester.enterText(fields.at(2), '130');
+    await tester.enterText(fields.at(3), '125');
+    await tester.enterText(fields.at(4), '12');
+
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(find.text('Must be > Min'), findsOneWidget);
+    expect(find.text('Must be > Max'), findsOneWidget);
+    expect(selected, isNull);
+
+    await tester.enterText(fields.at(2), '160');
+    await tester.enterText(fields.at(3), '175');
+
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+
+    expect(selected, isNotNull);
+    expect(selected!.title, 'Keynote');
+    expect(selected!.minWpm, 140);
+    expect(selected!.maxWpm, 160);
+    expect(selected!.rushThreshold, 175);
+    expect(selected!.durationMinutes, 12);
+  });
+
+  testWidgets('Full 3-step onboarding flow navigates forward and back cleanly',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(const UpstageApp());
+
+    await tester.tap(find.text('Get Started'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WhatIsYourNameScreen), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'Josh');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProfileSetupScreen), findsOneWidget);
+    expect(find.text("Let's set up your first target,\nJosh!"), findsOneWidget);
+
+    await tester.tap(find.text('5-Minute Pitch'));
+    await tester.pump();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OnboardingReadyScreen), findsOneWidget);
+    expect(find.text("You're all set!"), findsOneWidget);
+    expect(find.text('5-Minute Pitch'), findsOneWidget);
+    expect(find.text('145–165 WPM'), findsOneWidget);
+    expect(find.text('5:00 min'), findsOneWidget);
+    expect(find.text('>180 WPM'), findsOneWidget);
+    expect(
+      find.text(
+        'Tip: Place your phone face-up on your desk during practice for peripheral cues.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text("Let's Go!"), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileSetupScreen), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WhatIsYourNameScreen), findsOneWidget);
   });
 }

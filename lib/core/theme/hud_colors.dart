@@ -38,6 +38,8 @@ class AppColors {
   static const Color textPrimaryLight = Color(0xFF0F172A);
   static const Color textSecondaryLight = Color(0xFF1E293B);
   static const Color textLabelDark = Color(0xFFCBD5E1);
+  static const Color slate400 = Color(0xFF94A3B8);
+  static const Color slate600 = Color(0xFF475569);
 
   static const Color neutralPlaceholder = Color(0xFFA1A1AA);
 
@@ -58,6 +60,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
   final Color textLabel;
   final Color textHint;
   final Color inputBorder;
+  final Color stepDotInactive;
+  final Color backIcon;
   final Color placeholder;
   final Color brandPrimary;
   final Color paceSlow;
@@ -75,6 +79,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     required this.textLabel,
     required this.textHint,
     required this.inputBorder,
+    required this.stepDotInactive,
+    required this.backIcon,
     required this.placeholder,
     required this.brandPrimary,
     required this.paceSlow,
@@ -93,6 +99,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     textLabel: AppColors.textLabelDark,
     textHint: AppColors.mutedSlateDark,
     inputBorder: AppColors.darkButtonBorder,
+    stepDotInactive: AppColors.slate600,
+    backIcon: AppColors.slate400,
     placeholder: AppColors.darkLevel2,
     brandPrimary: AppColors.brandPrimary,
     paceSlow: AppColors.paceSlowBlue,
@@ -111,6 +119,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     textLabel: AppColors.textPrimaryLight,
     textHint: AppColors.mutedSlateDark,
     inputBorder: AppColors.lightButtonBorder,
+    stepDotInactive: AppColors.lightButtonBorder,
+    backIcon: AppColors.slate600,
     placeholder: AppColors.neutralPlaceholder,
     brandPrimary: AppColors.brandPrimary,
     paceSlow: AppColors.paceSlowBlue,
@@ -130,6 +140,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     Color? textLabel,
     Color? textHint,
     Color? inputBorder,
+    Color? stepDotInactive,
+    Color? backIcon,
     Color? placeholder,
     Color? brandPrimary,
     Color? paceSlow,
@@ -147,6 +159,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
       textLabel: textLabel ?? this.textLabel,
       textHint: textHint ?? this.textHint,
       inputBorder: inputBorder ?? this.inputBorder,
+      stepDotInactive: stepDotInactive ?? this.stepDotInactive,
+      backIcon: backIcon ?? this.backIcon,
       placeholder: placeholder ?? this.placeholder,
       brandPrimary: brandPrimary ?? this.brandPrimary,
       paceSlow: paceSlow ?? this.paceSlow,
@@ -169,6 +183,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
       textLabel: Color.lerp(textLabel, other.textLabel, t)!,
       textHint: Color.lerp(textHint, other.textHint, t)!,
       inputBorder: Color.lerp(inputBorder, other.inputBorder, t)!,
+      stepDotInactive: Color.lerp(stepDotInactive, other.stepDotInactive, t)!,
+      backIcon: Color.lerp(backIcon, other.backIcon, t)!,
       placeholder: Color.lerp(placeholder, other.placeholder, t)!,
       brandPrimary: Color.lerp(brandPrimary, other.brandPrimary, t)!,
       paceSlow: Color.lerp(paceSlow, other.paceSlow, t)!,

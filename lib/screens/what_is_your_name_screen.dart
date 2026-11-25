@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/theme/hud_colors.dart';
+import 'profile_setup_screen.dart';
+import 'widgets/onboarding_step_footer.dart';
 
 class WhatIsYourNameScreen extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
@@ -26,7 +28,16 @@ class _WhatIsYourNameScreenState extends State<WhatIsYourNameScreen> {
   void _handleContinue() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
-    widget.onSubmitted?.call(_controller.text.trim());
+    final name = _controller.text.trim();
+    if (widget.onSubmitted != null) {
+      widget.onSubmitted!(name);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProfileSetupScreen(speakerName: name),
+      ),
+    );
   }
 
   @override
@@ -108,16 +119,11 @@ class _WhatIsYourNameScreenState extends State<WhatIsYourNameScreen> {
                             onFieldSubmitted: (_) => _handleContinue(),
                           ),
                           const Spacer(),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 28.0),
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: 52,
-                              child: ElevatedButton(
-                                onPressed: _handleContinue,
-                                child: const Text('Continue'),
-                              ),
-                            ),
+                          const SizedBox(height: 24),
+                          OnboardingStepFooter(
+                            buttonLabel: 'Continue',
+                            onPressed: _handleContinue,
+                            currentStep: 0,
                           ),
                         ],
                       ),
