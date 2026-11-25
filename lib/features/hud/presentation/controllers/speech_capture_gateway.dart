@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'speech_capture_gateway_stub.dart'
     if (dart.library.ffi) 'speech_capture_gateway_io.dart';
 
@@ -8,12 +8,22 @@ enum MicrophoneAccessResult {
   unavailableInEnvironment,
 }
 
+@immutable
+class SherpaDecodeOutcome {
+  final String partialText;
+  final bool isEndpoint;
+
+  const SherpaDecodeOutcome({
+    required this.partialText,
+    required this.isEndpoint,
+  });
+}
+
 abstract class SpeechCaptureGateway {
   Future<MicrophoneAccessResult> requestMicrophoneAccess();
-  Future<void> prepareWhisperModel();
+  Future<void> initializeStreamingRecognizer();
   Future<Stream<Uint8List>> startPcmStream();
-  Future<String> writeWavChunk(Uint8List wavBytes, {required int slotIndex});
-  Future<String?> transcribeWavFile(String wavPath);
+  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples);
   Future<void> stopRecording();
   Future<void> releaseResources();
   Future<void> openSystemSettings();

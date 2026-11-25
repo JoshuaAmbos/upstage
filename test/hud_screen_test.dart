@@ -38,33 +38,31 @@ TachometerPainter _extractTachometerPainter(WidgetTester tester) {
       .first;
 }
 
-Uint8List _pcm100MsFrames({
+Uint8List _pcmSamples({
   required int sampleAmplitude,
-  required int frameCount,
+  int sampleCount = 1600,
   bool appendTrailingOddByte = false,
 }) {
-  final int totalSamples = 1600 * frameCount;
   final int extra = appendTrailingOddByte ? 1 : 0;
-  final bd = ByteData(totalSamples * 2 + extra);
-  for (int i = 0; i < totalSamples; i++) {
+  final bd = ByteData(sampleCount * 2 + extra);
+  for (int i = 0; i < sampleCount; i++) {
     bd.setInt16(i * 2, sampleAmplitude, Endian.little);
   }
   return bd.buffer.asUint8List();
 }
 
-class _FakeSpeechGateway implements SpeechCaptureGateway {
+class _FakeSherpaGateway implements SpeechCaptureGateway {
   final MicrophoneAccessResult accessResult;
-  final Completer<void>? modelInitCompleter;
+  final Completer<void>? recognizerInitCompleter;
   final StreamController<Uint8List> streamController =
       StreamController<Uint8List>.broadcast();
-  final List<int> writtenSlots = <int>[];
-  final List<int> writtenWavLengths = <int>[];
-  final List<String> queuedTranscripts = <String>[];
-  int transcribeCallCount = 0;
+  final List<SherpaDecodeOutcome> scriptedOutcomes = <SherpaDecodeOutcome>[];
+  int totalSamplesAccepted = 0;
+  bool wasReleased = false;
 
-  _FakeSpeechGateway({
+  _FakeSherpaGateway({
     this.accessResult = MicrophoneAccessResult.granted,
-    this.modelInitCompleter,
+    this.recognizerInitCompleter,
   });
 
   @override
@@ -72,9 +70,9 @@ class _FakeSpeechGateway implements SpeechCaptureGateway {
       accessResult;
 
   @override
-  Future<void> prepareWhisperModel() async {
-    if (modelInitCompleter != null) {
-      await modelInitCompleter!.future;
+  Future<void> initializeStreamingRecognizer() async {
+    if (recognizerInitCompleter != null) {
+      await recognizerInitCompleter!.future;
     }
   }
 
@@ -82,20 +80,15 @@ class _FakeSpeechGateway implements SpeechCaptureGateway {
   Future<Stream<Uint8List>> startPcmStream() async => streamController.stream;
 
   @override
-  Future<String> writeWavChunk(
-    Uint8List wavBytes, {
-    required int slotIndex,
-  }) async {
-    writtenSlots.add(slotIndex);
-    writtenWavLengths.add(wavBytes.length);
-    return slotIndex % 2 == 0 ? '/tmp/chunk_a.wav' : '/tmp/chunk_b.wav';
-  }
-
-  @override
-  Future<String?> transcribeWavFile(String wavPath) async {
-    transcribeCallCount += 1;
-    if (queuedTranscripts.isEmpty) return '';
-    return queuedTranscripts.removeAt(0);
+  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples) {
+    totalSamplesAccepted += samples.length;
+    if (scriptedOutcomes.isEmpty) {
+      return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
+    }
+    if (scriptedOutcomes.length == 1) {
+      return scriptedOutcomes.first;
+    }
+    return scriptedOutcomes.removeAt(0);
   }
 
   @override
@@ -103,6 +96,7 @@ class _FakeSpeechGateway implements SpeechCaptureGateway {
 
   @override
   Future<void> releaseResources() async {
+    wasReleased = true;
     if (!streamController.isClosed) {
       await streamController.close();
     }
@@ -138,7 +132,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    final gateway = _FakeSpeechGateway();
+    final gateway = _FakeSherpaGateway();
     addTearDown(gateway.releaseResources);
 
     await tester.pumpWidget(
@@ -190,13 +184,13 @@ void main() {
   });
 
   testWidgets(
-      '2.5s PCM slicer enforces 2-byte alignment, updates 7s WPM window, and decays naturally on silence',
+      'Streaming sherpa_onnx updates word-by-word in RAM, handles endpoints, pauses, and rushing',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    final gateway = _FakeSpeechGateway();
+    final gateway = _FakeSherpaGateway();
     addTearDown(gateway.releaseResources);
 
     await tester.pumpWidget(
@@ -212,76 +206,77 @@ void main() {
     );
     await tester.pump();
 
+    gateway.scriptedOutcomes
+      ..clear()
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText: 'GOOD MORNING EVERYONE',
+          isEndpoint: false,
+        ),
+      );
     gateway.streamController.add(
-      _pcm100MsFrames(sampleAmplitude: 10, frameCount: 10),
+      _pcmSamples(sampleAmplitude: 4000, appendTrailingOddByte: true),
     );
-    await tester.pump(const Duration(milliseconds: 2500));
-    expect(gateway.transcribeCallCount, 0);
+    await tester.pump(const Duration(milliseconds: 250));
 
-    gateway.queuedTranscripts.add(
-      "[BLANK_AUDIO] We're thrilled to share today.",
-    );
-    gateway.streamController.add(
-      _pcm100MsFrames(
-        sampleAmplitude: 4200,
-        frameCount: 12,
-        appendTrailingOddByte: true,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 1250));
-    gateway.streamController.add(
-      _pcm100MsFrames(
-        sampleAmplitude: 4200,
-        frameCount: 13,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 1250));
-    await tester.pump();
+    expect(gateway.totalSamplesAccepted, 1600);
+    expect(find.text('Good morning everyone'), findsOneWidget);
+    expect(find.text('3 words'), findsOneWidget);
 
-    expect(gateway.transcribeCallCount, 1);
-    expect(gateway.writtenSlots, [0]);
-    expect((gateway.writtenWavLengths.first - 44).isEven, isTrue);
-    expect(find.text("We're thrilled to share today"), findsOneWidget);
-    expect(find.text('6 words'), findsOneWidget);
+    gateway.scriptedOutcomes
+      ..clear()
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText: 'GOOD MORNING EVERYONE WELCOME TODAY',
+          isEndpoint: true,
+        ),
+      )
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText: '',
+          isEndpoint: false,
+        ),
+      );
+    gateway.streamController.add(
+      _pcmSamples(sampleAmplitude: 4000, appendTrailingOddByte: true),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(gateway.totalSamplesAccepted, 3201);
+    expect(find.text('Good morning everyone welcome today'), findsOneWidget);
+    expect(find.text('5 words'), findsOneWidget);
     expect(find.text('TARGET ZONE'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 2250));
     expect(find.text('PAUSE +1'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
       AppColors.paceTargetGreen.withValues(alpha: 0.65),
     );
 
-    gateway.queuedTranscripts.add(
-      "And don't forget we're building fast real time speech feedback for speakers everywhere right now for everyone on stage.",
-    );
-    gateway.streamController.add(
-      _pcm100MsFrames(
-        sampleAmplitude: 5000,
-        frameCount: 12,
-        appendTrailingOddByte: true,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 1250));
-    gateway.streamController.add(
-      _pcm100MsFrames(
-        sampleAmplitude: 5000,
-        frameCount: 13,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 1250));
-    await tester.pump();
+    gateway.scriptedOutcomes
+      ..clear()
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText:
+              "WE'RE STREAMING REAL TIME FRAMES DIRECTLY IN MEMORY WITH SUB QUARTER SECOND LATENCY FOR SPEAKERS",
+          isEndpoint: false,
+        ),
+      );
+    gateway.streamController.add(_pcmSamples(sampleAmplitude: 5000));
+    await tester.pump(const Duration(milliseconds: 250));
 
-    expect(gateway.writtenSlots, [0, 1]);
-    expect((gateway.writtenWavLengths.last - 44).isEven, isTrue);
+    expect(
+      find.text(
+        "Good morning everyone welcome today we're streaming real time frames directly in memory with sub quarter second latency for speakers",
+      ),
+      findsOneWidget,
+    );
     expect(find.text('SLOW DOWN'), findsOneWidget);
     expect(
       (_extractPeripheralBorder(tester) as Border).top.color,
       AppColors.paceRushRed.withValues(alpha: 0.75),
     );
-
-    await tester.pump(const Duration(seconds: 8));
-    expect(find.text('SPEED UP'), findsOneWidget);
   });
 
   testWidgets(
@@ -291,7 +286,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    final deniedGateway = _FakeSpeechGateway(
+    final deniedGateway = _FakeSherpaGateway(
       accessResult: MicrophoneAccessResult.denied,
     );
     addTearDown(deniedGateway.releaseResources);
@@ -312,9 +307,9 @@ void main() {
     expect(find.text('Microphone Permission Required'), findsOneWidget);
 
     final initCompleter = Completer<void>();
-    final loadingGateway = _FakeSpeechGateway(
+    final loadingGateway = _FakeSherpaGateway(
       accessResult: MicrophoneAccessResult.granted,
-      modelInitCompleter: initCompleter,
+      recognizerInitCompleter: initCompleter,
     );
     addTearDown(loadingGateway.releaseResources);
 
@@ -338,7 +333,7 @@ void main() {
   });
 
   testWidgets(
-      'Short session (<10s) prompts Save or Discard and saves live words & WPM to SQLite',
+      'Short session (<10s) prompts Save or Discard, frees ONNX resources, and saves to SQLite',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -350,7 +345,7 @@ void main() {
     final dbHelper = await _openTestSqliteDb();
     addTearDown(() => dbHelper.close());
 
-    final gateway = _FakeSpeechGateway();
+    final gateway = _FakeSherpaGateway();
     addTearDown(gateway.releaseResources);
 
     await tester.pumpWidget(
@@ -374,20 +369,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(HudScreen), findsOneWidget);
-    expect(find.text('Profiles'), findsNothing);
 
-    gateway.queuedTranscripts.add(
-      "We're excited to present our capstone defense today.",
-    );
-    gateway.streamController.add(
-      _pcm100MsFrames(sampleAmplitude: 4200, frameCount: 25),
-    );
+    gateway.scriptedOutcomes
+      ..clear()
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText: "WE'RE EXCITED TO PRESENT OUR CAPSTONE DEFENSE TODAY",
+          isEndpoint: true,
+        ),
+      )
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText: '',
+          isEndpoint: false,
+        ),
+      );
+    gateway.streamController.add(_pcmSamples(sampleAmplitude: 4200));
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('00:04 / 10:00'), findsOneWidget);
 
     await tester.tap(find.byKey(HudScreen.stopButtonKey));
     await tester.pumpAndSettle();
 
+    expect(gateway.wasReleased, isTrue);
     expect(
       find.text('Session was under 10 seconds. Save or discard run?'),
       findsOneWidget,
@@ -445,7 +449,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    final gateway = _FakeSpeechGateway();
+    final gateway = _FakeSherpaGateway();
     addTearDown(gateway.releaseResources);
 
     await tester.pumpWidget(

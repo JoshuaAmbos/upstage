@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cce106_upstage/core/database/db_helper.dart';
 import 'package:cce106_upstage/core/models/target_profile.dart';
+import 'package:cce106_upstage/features/hud/data/sherpa_model_loader.dart';
 import 'package:cce106_upstage/features/hud/domain/telemetry_calculator.dart';
 import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
 import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
@@ -22,14 +22,6 @@ Future<Database> _createInMemorySqlite() async {
       onCreate: DbHelper.createSchema,
     ),
   );
-}
-
-Uint8List _generatePcm16Samples(List<int> samples) {
-  final byteData = ByteData(samples.length * 2);
-  for (int i = 0; i < samples.length; i++) {
-    byteData.setInt16(i * 2, samples[i], Endian.little);
-  }
-  return byteData.buffer.asUint8List();
 }
 
 void main() {
@@ -157,127 +149,121 @@ void main() {
     });
   });
 
-  group('TelemetryCalculator Dynamic VAD, Punctuation & 6s WPM', () {
-    test('Builds valid 44-byte RIFF WAVE PCM16 header and computes 100ms RMS',
+  group('Sherpa Streaming TelemetryCalculator', () {
+    test('SherpaModelLoader invalidates stale cached files on byte-length mismatch',
         () {
-      final pcm = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]);
-      final wav = TelemetryCalculator.wrapPcm16AsWav(pcm);
-
-      expect(wav.length, 44 + pcm.length);
-      expect(ascii.decode(wav.sublist(0, 4)), 'RIFF');
-      expect(ascii.decode(wav.sublist(8, 12)), 'WAVE');
-      expect(ascii.decode(wav.sublist(12, 16)), 'fmt ');
-      expect(ascii.decode(wav.sublist(36, 40)), 'data');
-
-      final silentPcm = _generatePcm16Samples(List<int>.filled(1600, 15));
       expect(
-        TelemetryCalculator.computePcm16Rms(silentPcm),
-        lessThan(TelemetryCalculator.speechRmsThreshold),
+        SherpaModelLoader.shouldOverwriteCachedModel(
+          fileExists: false,
+          existingByteLength: 0,
+          bundledAssetByteLength: 42845182,
+        ),
+        isTrue,
       );
-
-      final voicedPcm = _generatePcm16Samples(List<int>.filled(1600, 3800));
       expect(
-        TelemetryCalculator.computePcm16Rms(voicedPcm),
-        greaterThan(TelemetryCalculator.speechRmsThreshold),
+        SherpaModelLoader.shouldOverwriteCachedModel(
+          fileExists: true,
+          existingByteLength: 19400128,
+          bundledAssetByteLength: 42845182,
+        ),
+        isTrue,
+      );
+      expect(
+        SherpaModelLoader.shouldOverwriteCachedModel(
+          fileExists: true,
+          existingByteLength: 42845182,
+          bundledAssetByteLength: 42845182,
+        ),
+        isFalse,
       );
     });
 
-    test('Enforces 2.5s chunk duration and 7.0s adaptive sliding window', () {
-      expect(
-        TelemetryCalculator.chunkDuration,
-        const Duration(milliseconds: 2500),
-      );
-      expect(
-        TelemetryCalculator.slidingWindowDuration,
-        const Duration(milliseconds: 7000),
-      );
-      expect(TelemetryCalculator.minAdaptiveWindowSeconds, 2.0);
-      expect(TelemetryCalculator.maxAdaptiveWindowSeconds, 7.0);
+    test('Converts PCM16 little-endian bytes to normalized Float32List with odd-byte carry',
+        () {
+      final bd = ByteData(6);
+      bd.setInt16(0, 0, Endian.little);
+      bd.setInt16(2, 16384, Endian.little);
+      bd.setInt16(4, -32768, Endian.little);
+      final raw = bd.buffer.asUint8List();
 
-      final oddBytes = Uint8List.fromList([1, 2, 3, 4, 5]);
-      final wav = TelemetryCalculator.wrapPcm16AsWav(oddBytes);
-      expect(wav.length, 44 + 4);
+      final firstChunk = Uint8List.sublistView(raw, 0, 3);
+      final secondChunk = Uint8List.sublistView(raw, 3, 6);
+
+      final conv1 = TelemetryCalculator.convertPcm16ToFloat32(firstChunk);
+      expect(conv1.samples.length, 1);
+      expect(conv1.samples[0], closeTo(0.0, 1e-6));
+      expect(conv1.trailingOddByte, isNotNull);
+
+      final conv2 = TelemetryCalculator.convertPcm16ToFloat32(
+        secondChunk,
+        carryByte: conv1.trailingOddByte,
+      );
+      expect(conv2.samples.length, 2);
+      expect(conv2.samples[0], closeTo(0.5, 1e-4));
+      expect(conv2.samples[1], closeTo(-1.0, 1e-4));
+      expect(conv2.trailingOddByte, isNull);
     });
 
-    test(
-        'Strips premature periods, lowercases continuations, and counts contractions as 2 words',
+    test('Formats BPE uppercase segments, combines utterances, and counts contractions',
         () {
       expect(
-        TelemetryCalculator.countSpokenWords("We're ready, don't worry — it's live!"),
+        TelemetryCalculator.countSpokenWords("WE'RE READY DON'T WORRY IT'S LIVE"),
         9,
       );
 
-      final midSentence = TelemetryCalculator.cleanChunkTranscript(
-        rawTranscript: '[BLANK_AUDIO] Good morning everyone and welcome.',
-        trailingSilenceMs: 220,
+      final committed = TelemetryCalculator.combineLiveTranscript(
+        committedTranscript: '',
+        partialText: "GOOD MORNING EVERYONE I'M THRILLED",
       );
-      expect(midSentence.text, 'Good morning everyone and welcome');
-      expect(midSentence.spokenWordCount, 5);
+      expect(committed, "Good morning everyone I'm thrilled");
 
-      final endOfSentence = TelemetryCalculator.cleanChunkTranscript(
-        rawTranscript: "We're excited to share our work.",
-        trailingSilenceMs: 1200,
-      );
-      expect(endOfSentence.text, "We're excited to share our work.");
-      expect(endOfSentence.spokenWordCount, 7);
-
-      String live = TelemetryCalculator.appendChunkToTranscript(
-        existingTranscript: '',
-        newChunkText: midSentence.text,
-      );
-      expect(live, 'Good morning everyone and welcome');
-
-      live = TelemetryCalculator.appendChunkToTranscript(
-        existingTranscript: live,
-        newChunkText: endOfSentence.text,
+      final combined = TelemetryCalculator.combineLiveTranscript(
+        committedTranscript: committed,
+        partialText: "WE'RE SHARING OUR RESEARCH TODAY",
       );
       expect(
-        live,
-        "Good morning everyone and welcome we're excited to share our work.",
-      );
-
-      live = TelemetryCalculator.appendChunkToTranscript(
-        existingTranscript: live,
-        newChunkText: 'Thank you for listening',
-      );
-      expect(
-        live,
-        "Good morning everyone and welcome we're excited to share our work. Thank you for listening",
+        combined,
+        "Good morning everyone I'm thrilled we're sharing our research today",
       );
     });
 
-    test(
-        'Distributes capture-bounded timestamps and computes single-stage 6s WPM',
+    test('Computes 7.0s adaptive sliding-window WPM and debounces 2.0s-3.5s pauses',
         () {
-      final tStart = DateTime(2026, 11, 26, 10, 0, 0);
-      final tEnd = tStart.add(const Duration(milliseconds: 2600));
-      final timestamps = TelemetryCalculator.distributeWordTimestamps(
-        wordCount: 6,
-        chunkStartTime: tStart,
-        chunkEndTime: tEnd,
-        trailingSilenceMs: 200,
-      );
-      expect(timestamps.length, 6);
-      expect(timestamps.first.isAfter(tStart), isTrue);
-      expect(
-        timestamps.last
-            .isBefore(tEnd.subtract(const Duration(milliseconds: 200))),
-        isTrue,
+      final t0 = DateTime(2026, 11, 26, 10, 0, 0);
+      final timestamps = List<DateTime>.generate(
+        5,
+        (i) => t0.add(Duration(milliseconds: i * 400)),
       );
 
-      final wpmAt2_4s = TelemetryCalculator.computeWindowedWpm(
+      final earlyWpm = TelemetryCalculator.computeWindowedWpm(
         wordTimestamps: List<DateTime>.from(timestamps),
-        now: tStart.add(const Duration(milliseconds: 2400)),
-        firstSpeechTimestamp: tStart,
+        now: t0.add(const Duration(seconds: 2)),
+        firstSpeechTimestamp: t0,
       );
-      expect(wpmAt2_4s, closeTo(150.0, 0.01));
+      expect(earlyWpm, closeTo(150.0, 0.01));
 
-      final wpmAfterExpire = TelemetryCalculator.computeWindowedWpm(
-        wordTimestamps: List<DateTime>.from(timestamps),
-        now: tStart.add(const Duration(seconds: 10)),
-        firstSpeechTimestamp: tStart,
+      final pauseFirst = TelemetryCalculator.evaluateWordSilencePause(
+        now: t0.add(const Duration(milliseconds: 4200)),
+        lastWordTime: t0.add(const Duration(milliseconds: 1600)),
+        pauseAlreadyCountedForSilence: false,
       );
-      expect(wpmAfterExpire, 0.0);
+      expect(pauseFirst.isIntentionalPause, isTrue);
+      expect(pauseFirst.didIncrementPause, isTrue);
+
+      final pauseDebounced = TelemetryCalculator.evaluateWordSilencePause(
+        now: t0.add(const Duration(milliseconds: 4800)),
+        lastWordTime: t0.add(const Duration(milliseconds: 1600)),
+        pauseAlreadyCountedForSilence: true,
+      );
+      expect(pauseDebounced.isIntentionalPause, isTrue);
+      expect(pauseDebounced.didIncrementPause, isFalse);
+
+      final expiredWpm = TelemetryCalculator.computeWindowedWpm(
+        wordTimestamps: List<DateTime>.from(timestamps),
+        now: t0.add(const Duration(seconds: 10)),
+        firstSpeechTimestamp: t0,
+      );
+      expect(expiredWpm, 0.0);
     });
   });
 }

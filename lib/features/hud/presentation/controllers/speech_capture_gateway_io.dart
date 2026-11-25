@@ -1,19 +1,50 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
-import 'package:whisper_ggml/whisper_ggml.dart';
+import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
+import '../../data/sherpa_model_loader.dart';
 import 'speech_capture_gateway.dart';
 
 SpeechCaptureGateway createPlatformSpeechCaptureGateway() =>
     DeviceSpeechCaptureGateway();
 
 class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
-  final WhisperController _whisperController = WhisperController();
+  static bool _bindingsInitialized = false;
+
   AudioRecorder? _recorder;
-  String? _cachedTempDirPath;
-  bool _hasLoadedNativeModel = false;
+  sherpa_onnx.OnlineRecognizer? _recognizer;
+  sherpa_onnx.OnlineStream? _onlineStream;
+
+  bool get _hasActiveNativeSession {
+    final recognizer = _recognizer;
+    final stream = _onlineStream;
+    return _bindingsInitialized &&
+        recognizer != null &&
+        stream != null &&
+        recognizer.ptr.address != 0 &&
+        stream.ptr.address != 0;
+  }
+
+  void _freeNativeRecognizerAndStream() {
+    final stream = _onlineStream;
+    _onlineStream = null;
+    if (_bindingsInitialized && stream != null && stream.ptr.address != 0) {
+      try {
+        stream.free();
+      } catch (_) {}
+    }
+
+    final recognizer = _recognizer;
+    _recognizer = null;
+    if (_bindingsInitialized &&
+        recognizer != null &&
+        recognizer.ptr.address != 0) {
+      try {
+        recognizer.free();
+      } catch (_) {}
+    }
+  }
 
   @override
   Future<MicrophoneAccessResult> requestMicrophoneAccess() async {
@@ -43,8 +74,50 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  Future<void> prepareWhisperModel() async {
-    await _whisperController.downloadModel(WhisperModel.tinyEn);
+  Future<void> initializeStreamingRecognizer() async {
+    final modelPaths = await SherpaModelLoader.instance.ensureModelsExtracted();
+
+    if (!_bindingsInitialized) {
+      sherpa_onnx.initBindings();
+      _bindingsInitialized = true;
+    }
+
+    _freeNativeRecognizerAndStream();
+
+    final config = sherpa_onnx.OnlineRecognizerConfig(
+      feat: const sherpa_onnx.FeatureConfig(
+        sampleRate: 16000,
+        featureDim: 80,
+      ),
+      model: sherpa_onnx.OnlineModelConfig(
+        transducer: sherpa_onnx.OnlineTransducerModelConfig(
+          encoder: modelPaths.encoderPath,
+          decoder: modelPaths.decoderPath,
+          joiner: modelPaths.joinerPath,
+        ),
+        tokens: modelPaths.tokensPath,
+        numThreads: 2,
+        provider: 'cpu',
+        debug: false,
+        modelType: '',
+      ),
+      decodingMethod: 'greedy_search',
+      enableEndpoint: true,
+      rule1MinTrailingSilence: 2.4,
+      rule2MinTrailingSilence: 1.2,
+      rule3MinUtteranceLength: 20,
+    );
+
+    try {
+      final recognizer = sherpa_onnx.OnlineRecognizer(config);
+      final stream = recognizer.createStream();
+      _recognizer = recognizer;
+      _onlineStream = stream;
+    } catch (e) {
+      SherpaModelLoader.instance.invalidateCache();
+      _freeNativeRecognizerAndStream();
+      rethrow;
+    }
   }
 
   @override
@@ -60,55 +133,54 @@ class DeviceSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  Future<String> writeWavChunk(
-    Uint8List wavBytes, {
-    required int slotIndex,
-  }) async {
-    _cachedTempDirPath ??= (await getTemporaryDirectory()).path;
-    final fileName = (slotIndex % 2 == 0) ? 'chunk_a.wav' : 'chunk_b.wav';
-    final wavPath = '$_cachedTempDirPath/$fileName';
-    final wavFile = File(wavPath);
-    await wavFile.writeAsBytes(wavBytes, flush: true);
-    return wavPath;
-  }
+  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples) {
+    if (samples.isEmpty || !_hasActiveNativeSession) {
+      return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
+    }
 
-  @override
-  Future<String?> transcribeWavFile(String wavPath) async {
-    _hasLoadedNativeModel = true;
-    final result = await _whisperController.transcribe(
-      model: WhisperModel.tinyEn,
-      audioPath: wavPath,
-      lang: 'en',
-      suppressNonSpeechTokens: true,
-      noContext: true,
-      maxContext: 0,
-      keepModelLoaded: true,
+    final recognizer = _recognizer!;
+    final stream = _onlineStream!;
+
+    stream.acceptWaveform(samples: samples, sampleRate: 16000);
+    while (_hasActiveNativeSession && recognizer.isReady(stream)) {
+      recognizer.decode(stream);
+    }
+
+    if (!_hasActiveNativeSession) {
+      return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
+    }
+
+    final partialText = recognizer.getResult(stream).text.trim();
+    final endpointReached = recognizer.isEndpoint(stream);
+    if (endpointReached) {
+      recognizer.reset(stream);
+    }
+
+    return SherpaDecodeOutcome(
+      partialText: partialText,
+      isEndpoint: endpointReached,
     );
-    return result?.transcription.text;
   }
 
   @override
   Future<void> stopRecording() async {
-    if (_recorder == null) return;
+    final recorder = _recorder;
+    if (recorder == null) return;
     try {
-      await _recorder!.stop();
+      await recorder.stop();
     } catch (_) {}
   }
 
   @override
   Future<void> releaseResources() async {
-    if (_recorder != null) {
+    final recorder = _recorder;
+    _recorder = null;
+    if (recorder != null) {
       try {
-        await _recorder!.dispose();
-      } catch (_) {}
-      _recorder = null;
-    }
-    if (_hasLoadedNativeModel) {
-      _hasLoadedNativeModel = false;
-      try {
-        await _whisperController.releaseModel();
+        await recorder.dispose();
       } catch (_) {}
     }
+    _freeNativeRecognizerAndStream();
   }
 
   @override

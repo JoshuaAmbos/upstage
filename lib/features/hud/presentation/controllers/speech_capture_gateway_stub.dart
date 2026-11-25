@@ -12,7 +12,7 @@ class WebFallbackSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  Future<void> prepareWhisperModel() async {}
+  Future<void> initializeStreamingRecognizer() async {}
 
   @override
   Future<Stream<Uint8List>> startPcmStream() async {
@@ -20,16 +20,8 @@ class WebFallbackSpeechCaptureGateway implements SpeechCaptureGateway {
   }
 
   @override
-  Future<String> writeWavChunk(
-    Uint8List wavBytes, {
-    required int slotIndex,
-  }) async {
-    return slotIndex % 2 == 0 ? 'chunk_a.wav' : 'chunk_b.wav';
-  }
-
-  @override
-  Future<String?> transcribeWavFile(String wavPath) async {
-    return null;
+  SherpaDecodeOutcome acceptAndDecodeWaveform(Float32List samples) {
+    return const SherpaDecodeOutcome(partialText: '', isEndpoint: false);
   }
 
   @override

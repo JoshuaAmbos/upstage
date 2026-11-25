@@ -260,7 +260,7 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Whisper tiny.en (On-Device)',
+                            'Sherpa-ONNX Zipformer (Streaming)',
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
@@ -269,7 +269,7 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '16 kHz PCM • 2.5s WAV slices • 7s window',
+                            '16 kHz PCM • Sub-250ms RAM stream • 7s window',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: colors.textMuted,
