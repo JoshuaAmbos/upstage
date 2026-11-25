@@ -64,6 +64,7 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
   final Color backIcon;
   final Color placeholder;
   final Color brandPrimary;
+  final double heroBackdropAlpha;
   final Color paceSlow;
   final Color paceTarget;
   final Color paceRush;
@@ -83,6 +84,7 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     required this.backIcon,
     required this.placeholder,
     required this.brandPrimary,
+    required this.heroBackdropAlpha,
     required this.paceSlow,
     required this.paceTarget,
     required this.paceRush,
@@ -103,6 +105,7 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     backIcon: AppColors.slate400,
     placeholder: AppColors.darkLevel2,
     brandPrimary: AppColors.brandPrimary,
+    heroBackdropAlpha: 0.14,
     paceSlow: AppColors.paceSlowBlue,
     paceTarget: AppColors.paceTargetGreen,
     paceRush: AppColors.paceRushRed,
@@ -123,6 +126,7 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     backIcon: AppColors.slate600,
     placeholder: AppColors.neutralPlaceholder,
     brandPrimary: AppColors.brandPrimary,
+    heroBackdropAlpha: 0.10,
     paceSlow: AppColors.paceSlowBlue,
     paceTarget: AppColors.paceTargetGreen,
     paceRush: AppColors.paceRushRed,
@@ -144,6 +148,7 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
     Color? backIcon,
     Color? placeholder,
     Color? brandPrimary,
+    double? heroBackdropAlpha,
     Color? paceSlow,
     Color? paceTarget,
     Color? paceRush,
@@ -163,6 +168,7 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
       backIcon: backIcon ?? this.backIcon,
       placeholder: placeholder ?? this.placeholder,
       brandPrimary: brandPrimary ?? this.brandPrimary,
+      heroBackdropAlpha: heroBackdropAlpha ?? this.heroBackdropAlpha,
       paceSlow: paceSlow ?? this.paceSlow,
       paceTarget: paceTarget ?? this.paceTarget,
       paceRush: paceRush ?? this.paceRush,
@@ -187,6 +193,8 @@ class UpstageColors extends ThemeExtension<UpstageColors> {
       backIcon: Color.lerp(backIcon, other.backIcon, t)!,
       placeholder: Color.lerp(placeholder, other.placeholder, t)!,
       brandPrimary: Color.lerp(brandPrimary, other.brandPrimary, t)!,
+      heroBackdropAlpha:
+          t < 0.5 ? heroBackdropAlpha : other.heroBackdropAlpha,
       paceSlow: Color.lerp(paceSlow, other.paceSlow, t)!,
       paceTarget: Color.lerp(paceTarget, other.paceTarget, t)!,
       paceRush: Color.lerp(paceRush, other.paceRush, t)!,

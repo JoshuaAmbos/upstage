@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import '../core/theme/hud_colors.dart';
+import '../../core/theme/hud_colors.dart';
 import 'profile_setup_screen.dart';
+import 'widgets/onboarding_route.dart';
 import 'widgets/onboarding_step_footer.dart';
 
 class WhatIsYourNameScreen extends StatefulWidget {
@@ -34,8 +35,8 @@ class _WhatIsYourNameScreenState extends State<WhatIsYourNameScreen> {
       return;
     }
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProfileSetupScreen(speakerName: name),
+      buildOnboardingRoute(
+        ProfileSetupScreen(speakerName: name),
       ),
     );
   }

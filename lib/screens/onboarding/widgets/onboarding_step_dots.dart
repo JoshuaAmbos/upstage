@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../core/theme/hud_colors.dart';
+import '../../../core/theme/hud_colors.dart';
 
 class OnboardingStepDots extends StatelessWidget {
   final int currentStep;
@@ -22,9 +22,9 @@ class OnboardingStepDots extends StatelessWidget {
         return Padding(
           padding: EdgeInsets.only(right: index == totalSteps - 1 ? 0 : 8),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            width: isActive ? 20 : 8,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            width: isActive ? 24 : 8,
             height: 8,
             decoration: BoxDecoration(
               color: isActive ? colors.brandPrimary : colors.stepDotInactive,

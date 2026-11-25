@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'core/theme/app_theme.dart';
-import 'screens/get_started_screen.dart';
+import 'screens/splash_screen.dart';
 
 void main() {
   runApp(const UpstageApp());
@@ -17,7 +17,7 @@ class UpstageApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.system,
-      home: const GetStartedScreen(),
+      home: const SplashScreen(),
     );
   }
 }

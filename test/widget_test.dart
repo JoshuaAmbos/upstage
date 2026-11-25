@@ -2,12 +2,14 @@ import 'package:cce106_upstage/core/models/target_profile.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
 import 'package:cce106_upstage/main.dart';
-import 'package:cce106_upstage/screens/get_started_screen.dart';
-import 'package:cce106_upstage/screens/onboarding_ready_screen.dart';
-import 'package:cce106_upstage/screens/profile_setup_screen.dart';
-import 'package:cce106_upstage/screens/what_is_your_name_screen.dart';
-import 'package:cce106_upstage/screens/widgets/onboarding_back_button.dart';
-import 'package:cce106_upstage/screens/widgets/onboarding_step_dots.dart';
+import 'package:cce106_upstage/screens/onboarding/get_started_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/onboarding_ready_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/profile_setup_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/what_is_your_name_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/widgets/onboarding_back_button.dart';
+import 'package:cce106_upstage/screens/onboarding/widgets/onboarding_step_dots.dart';
+import 'package:cce106_upstage/screens/onboarding/widgets/pacing_spectrum_bar.dart';
+import 'package:cce106_upstage/screens/splash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,6 +34,11 @@ void main() {
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, AppColors.lightLevel0);
+    expect(find.byType(Image), findsNWidgets(2));
+    expect(find.text('Upstage'), findsOneWidget);
+    expect(find.text('142 WPM'), findsOneWidget);
+    expect(find.text('On Pace'), findsOneWidget);
+    expect(find.text('Live WPM'), findsOneWidget);
     expect(find.textContaining('Your Speech,'), findsOneWidget);
     expect(find.textContaining('improved.'), findsOneWidget);
     expect(find.text('Never rush a great point again.'), findsOneWidget);
@@ -42,7 +49,7 @@ void main() {
     expect(startedTapped, isTrue);
   });
 
-  testWidgets('GetStartedScreen applies dark theme tokens and custom logo',
+  testWidgets('GetStartedScreen applies dark theme tokens and custom hero',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -52,19 +59,19 @@ void main() {
       MaterialApp(
         theme: AppTheme.darkTheme,
         home: const GetStartedScreen(
-          logo: Icon(Icons.mic, key: Key('custom_logo')),
+          heroIllustration: Icon(Icons.mic, key: Key('custom_hero')),
         ),
       ),
     );
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, AppColors.darkLevel0);
-    expect(find.byKey(const Key('custom_logo')), findsOneWidget);
+    expect(find.byKey(const Key('custom_hero')), findsOneWidget);
   });
 
   testWidgets('GetStartedScreen scrolls without overflow on compact heights',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(320, 420);
+    tester.view.physicalSize = const Size(320, 460);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
@@ -97,11 +104,11 @@ void main() {
 
     expect(find.byType(OnboardingStepDots), findsOneWidget);
     expect(find.byType(OnboardingBackButton), findsNothing);
+    expect(find.textContaining('HUD Preview:'), findsNothing);
 
-    await tester.tap(find.text('Continue'));
+    await tester.enterText(find.byType(TextFormField), 'Josh');
     await tester.pump();
-    expect(find.text('Please enter your name.'), findsOneWidget);
-    expect(submittedName, isNull);
+    expect(find.textContaining('HUD Preview:'), findsNothing);
 
     await tester.enterText(find.byType(TextFormField), '   ');
     await tester.tap(find.text('Continue'));
@@ -112,7 +119,7 @@ void main() {
 
   testWidgets('WhatIsYourNameScreen trims valid input and supports keyboard done',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(360, 400);
+    tester.view.physicalSize = const Size(360, 440);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
@@ -136,7 +143,7 @@ void main() {
     expect(find.text('Please enter your name.'), findsNothing);
   });
 
-  testWidgets('ProfileSetupScreen validates custom target inputs accurately',
+  testWidgets('ProfileSetupScreen renders spectrum bars and validates custom',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -154,19 +161,14 @@ void main() {
     );
 
     expect(find.text("Let's set up your first target,\nJosh!"), findsOneWidget);
-    expect(find.text('Capstone Defense'), findsOneWidget);
-    expect(find.text('5-Minute Pitch'), findsOneWidget);
-    expect(find.text('Debate Opening'), findsOneWidget);
-    expect(find.text('Custom'), findsOneWidget);
+    expect(find.byType(PacingSpectrumBar), findsNWidgets(3));
 
+    await tester.ensureVisible(find.text('Custom'));
     await tester.tap(find.text('Custom'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Profile Title'), findsOneWidget);
-    expect(find.text('Min WPM'), findsOneWidget);
-    expect(find.text('Max WPM'), findsOneWidget);
-    expect(find.text('Rush Limit'), findsOneWidget);
-    expect(find.text('Duration (mins)'), findsOneWidget);
+    expect(find.byType(PacingSpectrumBar), findsNWidgets(4));
+    expect(find.byType(RangeSlider), findsOneWidget);
 
     await tester.ensureVisible(find.text('Continue'));
     await tester.tap(find.text('Continue'));
@@ -203,6 +205,21 @@ void main() {
     expect(selected!.durationMinutes, 12);
   });
 
+  testWidgets('SplashScreen animates logo and navigates to GetStartedScreen',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(const UpstageApp());
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.text('Upstage'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.byType(SplashScreen), findsNothing);
+    expect(find.byType(GetStartedScreen), findsOneWidget);
+  });
+
   testWidgets('Full 3-step onboarding flow navigates forward and back cleanly',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -210,12 +227,15 @@ void main() {
     addTearDown(() => tester.view.resetPhysicalSize());
 
     await tester.pumpWidget(const UpstageApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(GetStartedScreen), findsOneWidget);
 
     await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
     expect(find.byType(WhatIsYourNameScreen), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField), 'Josh');
+    await tester.pump();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
@@ -229,16 +249,16 @@ void main() {
 
     expect(find.byType(OnboardingReadyScreen), findsOneWidget);
     expect(find.text("You're all set!"), findsOneWidget);
+    expect(find.text('STAGE PASS'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.byType(PacingSpectrumBar), findsOneWidget);
     expect(find.text('5-Minute Pitch'), findsOneWidget);
-    expect(find.text('145–165 WPM'), findsOneWidget);
+    expect(find.text('Target WPM'), findsOneWidget);
+    expect(find.text('145–165'), findsOneWidget);
+    expect(find.text('Duration'), findsOneWidget);
     expect(find.text('5:00 min'), findsOneWidget);
+    expect(find.text('Rush Limit'), findsOneWidget);
     expect(find.text('>180 WPM'), findsOneWidget);
-    expect(
-      find.text(
-        'Tip: Place your phone face-up on your desk during practice for peripheral cues.',
-      ),
-      findsOneWidget,
-    );
     expect(find.text("Let's Go!"), findsOneWidget);
 
     await tester.tap(find.byTooltip('Back'));

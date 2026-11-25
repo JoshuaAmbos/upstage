@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import '../core/models/target_profile.dart';
-import '../core/theme/hud_colors.dart';
+import '../../core/models/target_profile.dart';
+import '../../core/theme/hud_colors.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
+import 'widgets/pacing_spectrum_bar.dart';
 
-class OnboardingReadyScreen extends StatelessWidget {
+class OnboardingReadyScreen extends StatefulWidget {
   final String speakerName;
   final TargetProfile profile;
   final VoidCallback? onComplete;
@@ -17,8 +18,37 @@ class OnboardingReadyScreen extends StatelessWidget {
   });
 
   @override
+  State<OnboardingReadyScreen> createState() => _OnboardingReadyScreenState();
+}
+
+class _OnboardingReadyScreenState extends State<OnboardingReadyScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _badgeController;
+  late final Animation<double> _badgeScale;
+
+  @override
+  void initState() {
+    super.initState();
+    _badgeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    )..forward();
+    _badgeScale = CurvedAnimation(
+      parent: _badgeController,
+      curve: Curves.easeOutBack,
+    );
+  }
+
+  @override
+  void dispose() {
+    _badgeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final profile = widget.profile;
 
     return Scaffold(
       backgroundColor: colors.surfaceLevel0,
@@ -42,8 +72,8 @@ class OnboardingReadyScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             SizedBox(
-                              height: (constraints.maxHeight * 0.10)
-                                  .clamp(20.0, 88.0),
+                              height: (constraints.maxHeight * 0.08)
+                                  .clamp(16.0, 72.0),
                             ),
                             Text(
                               "You're all set!",
@@ -57,7 +87,7 @@ class OnboardingReadyScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'Your opening target is ready, $speakerName.',
+                              'Your stage pass is ready, ${widget.speakerName}.',
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w400,
@@ -65,28 +95,48 @@ class OnboardingReadyScreen extends StatelessWidget {
                                 color: colors.textSecondary,
                               ),
                             ),
-                            const SizedBox(height: 28),
+                            const SizedBox(height: 24),
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.all(20),
                               decoration: BoxDecoration(
                                 color: colors.surfaceLevel1,
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: colors.inputBorder),
+                                border: Border.all(
+                                  color: colors.brandPrimary,
+                                  width: 1.5,
+                                ),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'TARGET PROFILE',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.9,
-                                      color: colors.brandPrimary,
-                                    ),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'STAGE PASS',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 1.0,
+                                          color: colors.brandPrimary,
+                                        ),
+                                      ),
+                                      ScaleTransition(
+                                        scale: _badgeScale,
+                                        child: FadeTransition(
+                                          opacity: _badgeController,
+                                          child: Icon(
+                                            Icons.check_circle_rounded,
+                                            size: 22,
+                                            color: colors.paceTarget,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 8),
                                   Text(
                                     profile.title,
                                     style: TextStyle(
@@ -96,6 +146,12 @@ class OnboardingReadyScreen extends StatelessWidget {
                                       color: colors.textHeading,
                                     ),
                                   ),
+                                  const SizedBox(height: 14),
+                                  PacingSpectrumBar(
+                                    minWpm: profile.minWpm,
+                                    maxWpm: profile.maxWpm,
+                                    rushThreshold: profile.rushThreshold,
+                                  ),
                                   const SizedBox(height: 16),
                                   Divider(
                                     height: 1,
@@ -103,21 +159,32 @@ class OnboardingReadyScreen extends StatelessWidget {
                                     color: colors.inputBorder,
                                   ),
                                   const SizedBox(height: 16),
-                                  _SummaryMetricRow(
-                                    label: 'Target Pace',
-                                    value: profile.wpmRangeLabel,
-                                    indicatorColor: colors.paceTarget,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _SummaryMetricRow(
-                                    label: 'Duration',
-                                    value: profile.formattedDuration,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _SummaryMetricRow(
-                                    label: 'Rush Threshold',
-                                    value: profile.rushThresholdLabel,
-                                    indicatorColor: colors.paceRush,
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _StatPill(
+                                          label: 'Target WPM',
+                                          value:
+                                              '${profile.minWpm}–${profile.maxWpm}',
+                                          valueColor: colors.paceTarget,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _StatPill(
+                                          label: 'Duration',
+                                          value: profile.formattedDuration,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _StatPill(
+                                          label: 'Rush Limit',
+                                          value: profile.rushThresholdLabel,
+                                          valueColor: colors.paceRush,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -156,7 +223,7 @@ class OnboardingReadyScreen extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 32.0),
                         child: OnboardingStepFooter(
                           buttonLabel: "Let's Go!",
-                          onPressed: onComplete ?? () {},
+                          onPressed: widget.onComplete ?? () {},
                           currentStep: 2,
                         ),
                       ),
@@ -172,54 +239,59 @@ class OnboardingReadyScreen extends StatelessWidget {
   }
 }
 
-class _SummaryMetricRow extends StatelessWidget {
+class _StatPill extends StatelessWidget {
   final String label;
   final String value;
-  final Color? indicatorColor;
+  final Color? valueColor;
 
-  const _SummaryMetricRow({
+  const _StatPill({
     required this.label,
     required this.value,
-    this.indicatorColor,
+    this.valueColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: colors.textMuted,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel2,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: colors.textMuted,
+              ),
             ),
           ),
-        ),
-        if (indicatorColor != null) ...[
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: indicatorColor,
-              shape: BoxShape.circle,
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: valueColor ?? colors.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-          const SizedBox(width: 8),
         ],
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: colors.textPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

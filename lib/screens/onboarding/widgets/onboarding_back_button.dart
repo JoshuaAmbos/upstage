@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../core/theme/hud_colors.dart';
+import '../../../core/theme/hud_colors.dart';
 
 class OnboardingBackButton extends StatelessWidget {
   const OnboardingBackButton({super.key});
