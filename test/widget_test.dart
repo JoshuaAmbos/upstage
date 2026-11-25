@@ -1,14 +1,17 @@
 import 'package:cce106_upstage/core/models/target_profile.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
+import 'package:cce106_upstage/core/widgets/pacing_spectrum_bar.dart';
+import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
+import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
 import 'package:cce106_upstage/main.dart';
 import 'package:cce106_upstage/screens/onboarding/get_started_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/onboarding_ready_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/profile_setup_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/what_is_your_name_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/widgets/onboarding_back_button.dart';
 import 'package:cce106_upstage/screens/onboarding/widgets/onboarding_step_dots.dart';
-import 'package:cce106_upstage/screens/onboarding/widgets/pacing_spectrum_bar.dart';
 import 'package:cce106_upstage/screens/splash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -232,14 +235,16 @@ void main() {
 
     await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
-    expect(find.byType(WhatIsYourNameScreen), findsOneWidget);
+    expect(find.byType(OnboardingFlowScreen), findsOneWidget);
+    expect(find.byType(WhatIsYourNameStep), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField), 'Josh');
     await tester.pump();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ProfileSetupScreen), findsOneWidget);
+    expect(find.byType(OnboardingFlowScreen), findsOneWidget);
+    expect(find.byType(ProfileSetupStep), findsOneWidget);
     expect(find.text("Let's set up your first target,\nJosh!"), findsOneWidget);
 
     await tester.tap(find.text('5-Minute Pitch'));
@@ -247,7 +252,8 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(OnboardingReadyScreen), findsOneWidget);
+    expect(find.byType(OnboardingFlowScreen), findsOneWidget);
+    expect(find.byType(OnboardingReadyStep), findsOneWidget);
     expect(find.text("You're all set!"), findsOneWidget);
     expect(find.text('STAGE PASS'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
@@ -263,10 +269,71 @@ void main() {
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.byType(ProfileSetupScreen), findsOneWidget);
+    expect(find.byType(ProfileSetupStep), findsOneWidget);
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.byType(WhatIsYourNameScreen), findsOneWidget);
+    expect(find.byType(WhatIsYourNameStep), findsOneWidget);
+    expect(find.text('Josh'), findsOneWidget);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5-Minute Pitch'));
+    await tester.pump();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text("Let's Go!"));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MainShell), findsOneWidget);
+    expect(find.byType(OnboardingFlowScreen), findsNothing);
+    expect(find.text('Ready for your next practice run, Josh?'), findsOneWidget);
+    expect(find.text('5-Minute Pitch • 145–165 WPM'), findsOneWidget);
+    expect(find.text('Start Practice'), findsOneWidget);
+  });
+
+  testWidgets('MainShell switches tabs and triggers Start Practice callback',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    bool started = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: MainShell(
+          onStartPractice: () => started = true,
+        ),
+      ),
+    );
+
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('Ready for your next practice run, Speaker?'),
+        findsOneWidget);
+    expect(find.text('Capstone Defense • 130–155 WPM'), findsOneWidget);
+
+    await tester.tap(find.text('Start Practice'));
+    await tester.pump();
+    expect(started, isTrue);
+
+    await tester.tap(find.text('Profiles'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Manage your speech pacing presets and targets.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Me'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Speaker preferences and practice history.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Capstone Defense • 130–155 WPM'), findsOneWidget);
   });
 }

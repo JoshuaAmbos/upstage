@@ -2,61 +2,83 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/models/target_profile.dart';
 import '../../core/theme/hud_colors.dart';
+import '../../core/widgets/pacing_spectrum_bar.dart';
 import 'onboarding_ready_screen.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_route.dart';
 import 'widgets/onboarding_step_footer.dart';
-import 'widgets/pacing_spectrum_bar.dart';
 
-class ProfileSetupScreen extends StatefulWidget {
+class ProfileSetupStep extends StatefulWidget {
+  static const int customOptionIndex = 3;
+
   final String speakerName;
-  final ValueChanged<TargetProfile>? onContinue;
+  final int selectedIndex;
+  final ValueChanged<int> onSelectOption;
+  final GlobalKey<FormState> formKey;
+  final TextEditingController titleController;
+  final TextEditingController minWpmController;
+  final TextEditingController maxWpmController;
+  final TextEditingController rushController;
+  final TextEditingController durationController;
+  final VoidCallback onSubmitCustom;
 
-  const ProfileSetupScreen({
+  const ProfileSetupStep({
     super.key,
     required this.speakerName,
-    this.onContinue,
+    required this.selectedIndex,
+    required this.onSelectOption,
+    required this.formKey,
+    required this.titleController,
+    required this.minWpmController,
+    required this.maxWpmController,
+    required this.rushController,
+    required this.durationController,
+    required this.onSubmitCustom,
   });
 
   @override
-  State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
+  State<ProfileSetupStep> createState() => _ProfileSetupStepState();
 }
 
-class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
-  static const int _customOptionIndex = 3;
+class _ProfileSetupStepState extends State<ProfileSetupStep> {
   static const double _sliderMinWpm = 90;
   static const double _sliderMaxWpm = 200;
 
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final GlobalKey _customSectionKey = GlobalKey();
-  final TextEditingController _titleController = TextEditingController();
-  final TextEditingController _minWpmController = TextEditingController();
-  final TextEditingController _maxWpmController = TextEditingController();
-  final TextEditingController _rushController = TextEditingController();
-  final TextEditingController _durationController = TextEditingController();
 
-  int _selectedIndex = 0;
-
-  bool get _isCustomSelected => _selectedIndex == _customOptionIndex;
+  bool get _isCustomSelected =>
+      widget.selectedIndex == ProfileSetupStep.customOptionIndex;
 
   @override
   void initState() {
     super.initState();
-    _minWpmController.addListener(_onWpmTextChanged);
-    _maxWpmController.addListener(_onWpmTextChanged);
-    _rushController.addListener(_onWpmTextChanged);
+    widget.minWpmController.addListener(_onWpmTextChanged);
+    widget.maxWpmController.addListener(_onWpmTextChanged);
+    widget.rushController.addListener(_onWpmTextChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileSetupStep oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.minWpmController != widget.minWpmController) {
+      oldWidget.minWpmController.removeListener(_onWpmTextChanged);
+      widget.minWpmController.addListener(_onWpmTextChanged);
+    }
+    if (oldWidget.maxWpmController != widget.maxWpmController) {
+      oldWidget.maxWpmController.removeListener(_onWpmTextChanged);
+      widget.maxWpmController.addListener(_onWpmTextChanged);
+    }
+    if (oldWidget.rushController != widget.rushController) {
+      oldWidget.rushController.removeListener(_onWpmTextChanged);
+      widget.rushController.addListener(_onWpmTextChanged);
+    }
   }
 
   @override
   void dispose() {
-    _minWpmController.removeListener(_onWpmTextChanged);
-    _maxWpmController.removeListener(_onWpmTextChanged);
-    _rushController.removeListener(_onWpmTextChanged);
-    _titleController.dispose();
-    _minWpmController.dispose();
-    _maxWpmController.dispose();
-    _rushController.dispose();
-    _durationController.dispose();
+    widget.minWpmController.removeListener(_onWpmTextChanged);
+    widget.maxWpmController.removeListener(_onWpmTextChanged);
+    widget.rushController.removeListener(_onWpmTextChanged);
     super.dispose();
   }
 
@@ -65,24 +87,25 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   int get _previewMinWpm =>
-      (int.tryParse(_minWpmController.text.trim()) ?? 130).clamp(75, 195);
+      (int.tryParse(widget.minWpmController.text.trim()) ?? 130)
+          .clamp(75, 195);
 
   int get _previewMaxWpm {
-    final parsed = int.tryParse(_maxWpmController.text.trim()) ?? 155;
+    final parsed = int.tryParse(widget.maxWpmController.text.trim()) ?? 155;
     return parsed > _previewMinWpm ? parsed : _previewMinWpm + 10;
   }
 
   int get _previewRushWpm {
-    final parsed = int.tryParse(_rushController.text.trim()) ?? 170;
+    final parsed = int.tryParse(widget.rushController.text.trim()) ?? 170;
     return parsed > _previewMaxWpm ? parsed : _previewMaxWpm + 15;
   }
 
-  void _selectOption(int index) {
+  void _handleOptionTap(int index) {
     HapticFeedback.selectionClick();
-    if (_selectedIndex == index) return;
-    setState(() => _selectedIndex = index);
+    if (widget.selectedIndex == index) return;
+    widget.onSelectOption(index);
 
-    if (index == _customOptionIndex) {
+    if (index == ProfileSetupStep.customOptionIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = _customSectionKey.currentContext;
         if (ctx != null) {
@@ -104,39 +127,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     final int nextMax = values.end.round();
     if (nextMin == _previewMinWpm && nextMax == _previewMaxWpm) return;
     HapticFeedback.selectionClick();
-    _minWpmController.text = nextMin.toString();
-    _maxWpmController.text = nextMax.toString();
-  }
-
-  void _handleContinue() {
-    late final TargetProfile profile;
-    if (_isCustomSelected) {
-      if (!(_formKey.currentState?.validate() ?? false)) return;
-      profile = TargetProfile(
-        title: _titleController.text.trim(),
-        minWpm: int.parse(_minWpmController.text.trim()),
-        maxWpm: int.parse(_maxWpmController.text.trim()),
-        rushThreshold: int.parse(_rushController.text.trim()),
-        durationMinutes: int.parse(_durationController.text.trim()),
-      );
-    } else {
-      profile = TargetProfile.presets[_selectedIndex];
-    }
-
-    FocusScope.of(context).unfocus();
-    if (widget.onContinue != null) {
-      widget.onContinue!(profile);
-      return;
-    }
-
-    Navigator.of(context).push(
-      buildOnboardingRoute(
-        OnboardingReadyScreen(
-          speakerName: widget.speakerName,
-          profile: profile,
-        ),
-      ),
-    );
+    widget.minWpmController.text = nextMin.toString();
+    widget.maxWpmController.text = nextMax.toString();
   }
 
   String? _validatePositiveInt(String? value, {String message = 'Enter > 0'}) {
@@ -149,108 +141,88 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Scaffold(
-      backgroundColor: colors.surfaceLevel0,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const OnboardingBackButton(),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  return SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32.0,
-                      vertical: 20.0,
-                    ),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: (constraints.maxHeight - 40.0)
-                            .clamp(0.0, double.infinity),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Let's set up your first target,\n${widget.speakerName}!",
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: -0.5,
-                              height: 1.2,
-                              color: colors.textHeading,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Choose a preset or customize your pace target.',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w400,
-                              height: 1.4,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          ...List.generate(
-                            TargetProfile.presets.length,
-                            (index) {
-                              final preset = TargetProfile.presets[index];
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: _ProfileOptionCard(
-                                  title: preset.title,
-                                  subtitle: preset.presetSubtitle,
-                                  isSelected: _selectedIndex == index,
-                                  spectrumBar: PacingSpectrumBar(
-                                    minWpm: preset.minWpm,
-                                    maxWpm: preset.maxWpm,
-                                    rushThreshold: preset.rushThreshold,
-                                  ),
-                                  onTap: () => _selectOption(index),
-                                ),
-                              );
-                            },
-                          ),
-                          _ProfileOptionCard(
-                            title: 'Custom',
-                            subtitle: 'Set your own WPM & duration',
-                            isSelected: _isCustomSelected,
-                            onTap: () => _selectOption(_customOptionIndex),
-                          ),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                            alignment: Alignment.topCenter,
-                            child: _isCustomSelected
-                                ? Padding(
-                                    key: _customSectionKey,
-                                    padding: const EdgeInsets.only(top: 16),
-                                    child: _buildCustomForm(colors),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 32.0,
+            vertical: 20.0,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight:
+                  (constraints.maxHeight - 40.0).clamp(0.0, double.infinity),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(32.0, 12.0, 32.0, 0.0),
-              child: OnboardingStepFooter(
-                buttonLabel: 'Continue',
-                onPressed: _handleContinue,
-                currentStep: 1,
-              ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Let's set up your first target,\n${widget.speakerName}!",
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.5,
+                    height: 1.2,
+                    color: colors.textHeading,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Choose a preset or customize your pace target.',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w400,
+                    height: 1.4,
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                ...List.generate(
+                  TargetProfile.presets.length,
+                  (index) {
+                    final preset = TargetProfile.presets[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _ProfileOptionCard(
+                        title: preset.title,
+                        subtitle: preset.presetSubtitle,
+                        isSelected: widget.selectedIndex == index,
+                        spectrumBar: PacingSpectrumBar(
+                          minWpm: preset.minWpm,
+                          maxWpm: preset.maxWpm,
+                          rushThreshold: preset.rushThreshold,
+                        ),
+                        onTap: () => _handleOptionTap(index),
+                      ),
+                    );
+                  },
+                ),
+                _ProfileOptionCard(
+                  title: 'Custom',
+                  subtitle: 'Set your own WPM & duration',
+                  isSelected: _isCustomSelected,
+                  onTap: () =>
+                      _handleOptionTap(ProfileSetupStep.customOptionIndex),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: _isCustomSelected
+                      ? Padding(
+                          key: _customSectionKey,
+                          padding: const EdgeInsets.only(top: 16),
+                          child: _buildCustomForm(colors),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -268,7 +240,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         border: Border.all(color: colors.inputBorder),
       ),
       child: Form(
-        key: _formKey,
+        key: widget.formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -325,7 +297,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             _LabeledField(
               label: 'Profile Title',
               child: TextFormField(
-                controller: _titleController,
+                controller: widget.titleController,
                 textCapitalization: TextCapitalization.words,
                 textInputAction: TextInputAction.next,
                 style: TextStyle(fontSize: 15, color: colors.textPrimary),
@@ -349,7 +321,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   child: _LabeledField(
                     label: 'Min WPM',
                     child: _buildNumberField(
-                      controller: _minWpmController,
+                      controller: widget.minWpmController,
                       colors: colors,
                       hint: '130',
                       validator: (value) => _validatePositiveInt(value),
@@ -361,13 +333,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   child: _LabeledField(
                     label: 'Max WPM',
                     child: _buildNumberField(
-                      controller: _maxWpmController,
+                      controller: widget.maxWpmController,
                       colors: colors,
                       hint: '155',
                       validator: (value) {
                         final max = int.tryParse(value?.trim() ?? '');
                         if (max == null || max <= 0) return 'Enter > 0';
-                        final min = int.tryParse(_minWpmController.text.trim());
+                        final min =
+                            int.tryParse(widget.minWpmController.text.trim());
                         if (min != null && max <= min) {
                           return 'Must be > Min';
                         }
@@ -386,13 +359,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   child: _LabeledField(
                     label: 'Rush Limit',
                     child: _buildNumberField(
-                      controller: _rushController,
+                      controller: widget.rushController,
                       colors: colors,
                       hint: '170',
                       validator: (value) {
                         final rush = int.tryParse(value?.trim() ?? '');
                         if (rush == null || rush <= 0) return 'Enter > 0';
-                        final max = int.tryParse(_maxWpmController.text.trim());
+                        final max =
+                            int.tryParse(widget.maxWpmController.text.trim());
                         if (max != null && rush <= max) {
                           return 'Must be > Max';
                         }
@@ -406,11 +380,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   child: _LabeledField(
                     label: 'Duration (mins)',
                     child: _buildNumberField(
-                      controller: _durationController,
+                      controller: widget.durationController,
                       colors: colors,
                       hint: '10',
                       action: TextInputAction.done,
-                      onSubmitted: (_) => _handleContinue(),
+                      onSubmitted: (_) => widget.onSubmitCustom(),
                       validator: (value) => _validatePositiveInt(value),
                     ),
                   ),
@@ -445,6 +419,112 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       decoration: InputDecoration(hintText: hint),
       validator: validator,
       onFieldSubmitted: onSubmitted,
+    );
+  }
+}
+
+class ProfileSetupScreen extends StatefulWidget {
+  final String speakerName;
+  final ValueChanged<TargetProfile>? onContinue;
+
+  const ProfileSetupScreen({
+    super.key,
+    required this.speakerName,
+    this.onContinue,
+  });
+
+  @override
+  State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
+}
+
+class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _titleController = TextEditingController();
+  final TextEditingController _minWpmController = TextEditingController();
+  final TextEditingController _maxWpmController = TextEditingController();
+  final TextEditingController _rushController = TextEditingController();
+  final TextEditingController _durationController = TextEditingController();
+
+  int _selectedIndex = 0;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _minWpmController.dispose();
+    _maxWpmController.dispose();
+    _rushController.dispose();
+    _durationController.dispose();
+    super.dispose();
+  }
+
+  void _handleContinue() {
+    late final TargetProfile profile;
+    if (_selectedIndex == ProfileSetupStep.customOptionIndex) {
+      if (!(_formKey.currentState?.validate() ?? false)) return;
+      profile = TargetProfile(
+        title: _titleController.text.trim(),
+        minWpm: int.parse(_minWpmController.text.trim()),
+        maxWpm: int.parse(_maxWpmController.text.trim()),
+        rushThreshold: int.parse(_rushController.text.trim()),
+        durationMinutes: int.parse(_durationController.text.trim()),
+      );
+    } else {
+      profile = TargetProfile.presets[_selectedIndex];
+    }
+
+    FocusScope.of(context).unfocus();
+    if (widget.onContinue != null) {
+      widget.onContinue!(profile);
+      return;
+    }
+
+    Navigator.of(context).push(
+      buildOnboardingRoute(
+        OnboardingReadyScreen(
+          speakerName: widget.speakerName,
+          profile: profile,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Scaffold(
+      backgroundColor: colors.surfaceLevel0,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const OnboardingBackButton(),
+            Expanded(
+              child: ProfileSetupStep(
+                speakerName: widget.speakerName,
+                selectedIndex: _selectedIndex,
+                onSelectOption: (index) =>
+                    setState(() => _selectedIndex = index),
+                formKey: _formKey,
+                titleController: _titleController,
+                minWpmController: _minWpmController,
+                maxWpmController: _maxWpmController,
+                rushController: _rushController,
+                durationController: _durationController,
+                onSubmitCustom: _handleContinue,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(32.0, 12.0, 32.0, 0.0),
+              child: OnboardingStepFooter(
+                buttonLabel: 'Continue',
+                onPressed: _handleContinue,
+                currentStep: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

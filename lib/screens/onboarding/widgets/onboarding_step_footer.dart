@@ -25,7 +25,13 @@ class OnboardingStepFooter extends StatelessWidget {
             height: 52,
             child: ElevatedButton(
               onPressed: onPressed,
-              child: Text(buttonLabel),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Text(
+                  buttonLabel,
+                  key: ValueKey(buttonLabel),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 16),

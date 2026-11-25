@@ -1,27 +1,26 @@
 import 'package:flutter/material.dart';
 import '../../core/models/target_profile.dart';
 import '../../core/theme/hud_colors.dart';
+import '../../core/widgets/pacing_spectrum_bar.dart';
+import '../../features/home/presentation/main_shell.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
-import 'widgets/pacing_spectrum_bar.dart';
 
-class OnboardingReadyScreen extends StatefulWidget {
+class OnboardingReadyStep extends StatefulWidget {
   final String speakerName;
   final TargetProfile profile;
-  final VoidCallback? onComplete;
 
-  const OnboardingReadyScreen({
+  const OnboardingReadyStep({
     super.key,
     required this.speakerName,
     required this.profile,
-    this.onComplete,
   });
 
   @override
-  State<OnboardingReadyScreen> createState() => _OnboardingReadyScreenState();
+  State<OnboardingReadyStep> createState() => _OnboardingReadyStepState();
 }
 
-class _OnboardingReadyScreenState extends State<OnboardingReadyScreen>
+class _OnboardingReadyStepState extends State<OnboardingReadyStep>
     with SingleTickerProviderStateMixin {
   late final AnimationController _badgeController;
   late final Animation<double> _badgeScale;
@@ -50,189 +49,215 @@ class _OnboardingReadyScreenState extends State<OnboardingReadyScreen>
     final colors = context.colors;
     final profile = widget.profile;
 
-    return Scaffold(
-      backgroundColor: colors.surfaceLevel0,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 20.0),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight:
+                  (constraints.maxHeight - 40.0).clamp(0.0, double.infinity),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "You're all set!",
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.5,
+                    height: 1.2,
+                    color: colors.textHeading,
+                  ),
                 ),
-                child: IntrinsicHeight(
+                const SizedBox(height: 10),
+                Text(
+                  'Your stage pass is ready, ${widget.speakerName}.',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w400,
+                    height: 1.4,
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceLevel1,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: colors.brandPrimary,
+                      width: 1.5,
+                    ),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const OnboardingBackButton(),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              height: (constraints.maxHeight * 0.08)
-                                  .clamp(16.0, 72.0),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'STAGE PASS',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.0,
+                              color: colors.brandPrimary,
                             ),
-                            Text(
-                              "You're all set!",
-                              style: TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: -0.5,
-                                height: 1.2,
-                                color: colors.textHeading,
+                          ),
+                          ScaleTransition(
+                            scale: _badgeScale,
+                            child: FadeTransition(
+                              opacity: _badgeController,
+                              child: Icon(
+                                Icons.check_circle_rounded,
+                                size: 22,
+                                color: colors.paceTarget,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Your stage pass is ready, ${widget.speakerName}.',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w400,
-                                height: 1.4,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceLevel1,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: colors.brandPrimary,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        'STAGE PASS',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 1.0,
-                                          color: colors.brandPrimary,
-                                        ),
-                                      ),
-                                      ScaleTransition(
-                                        scale: _badgeScale,
-                                        child: FadeTransition(
-                                          opacity: _badgeController,
-                                          child: Icon(
-                                            Icons.check_circle_rounded,
-                                            size: 22,
-                                            color: colors.paceTarget,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    profile.title,
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: -0.3,
-                                      color: colors.textHeading,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  PacingSpectrumBar(
-                                    minWpm: profile.minWpm,
-                                    maxWpm: profile.maxWpm,
-                                    rushThreshold: profile.rushThreshold,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Divider(
-                                    height: 1,
-                                    thickness: 1,
-                                    color: colors.inputBorder,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: _StatPill(
-                                          label: 'Target WPM',
-                                          value:
-                                              '${profile.minWpm}–${profile.maxWpm}',
-                                          valueColor: colors.paceTarget,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: _StatPill(
-                                          label: 'Duration',
-                                          value: profile.formattedDuration,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: _StatPill(
-                                          label: 'Rush Limit',
-                                          value: profile.rushThresholdLabel,
-                                          valueColor: colors.paceRush,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 1),
-                                  child: Icon(
-                                    Icons.lightbulb_outline_rounded,
-                                    size: 18,
-                                    color: colors.brandPrimary,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Tip: Place your phone face-up on your desk during practice for peripheral cues.',
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      height: 1.45,
-                                      color: colors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        profile.title,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: -0.3,
+                          color: colors.textHeading,
                         ),
                       ),
-                      const Spacer(),
-                      const SizedBox(height: 24),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32.0),
-                        child: OnboardingStepFooter(
-                          buttonLabel: "Let's Go!",
-                          onPressed: widget.onComplete ?? () {},
-                          currentStep: 2,
-                        ),
+                      const SizedBox(height: 14),
+                      PacingSpectrumBar(
+                        minWpm: profile.minWpm,
+                        maxWpm: profile.maxWpm,
+                        rushThreshold: profile.rushThreshold,
+                      ),
+                      const SizedBox(height: 16),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: colors.inputBorder,
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _StatPill(
+                              label: 'Target WPM',
+                              value: '${profile.minWpm}–${profile.maxWpm}',
+                              valueColor: colors.paceTarget,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _StatPill(
+                              label: 'Duration',
+                              value: profile.formattedDuration,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _StatPill(
+                              label: 'Rush Limit',
+                              value: profile.rushThresholdLabel,
+                              valueColor: colors.paceRush,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.lightbulb_outline_rounded,
+                        size: 18,
+                        color: colors.brandPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Tip: Place your phone face-up on your desk during practice for peripheral cues.',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.45,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class OnboardingReadyScreen extends StatelessWidget {
+  final String speakerName;
+  final TargetProfile profile;
+  final VoidCallback? onComplete;
+
+  const OnboardingReadyScreen({
+    super.key,
+    required this.speakerName,
+    required this.profile,
+    this.onComplete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Scaffold(
+      backgroundColor: colors.surfaceLevel0,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const OnboardingBackButton(),
+            Expanded(
+              child: OnboardingReadyStep(
+                speakerName: speakerName,
+                profile: profile,
               ),
-            );
-          },
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(32.0, 12.0, 32.0, 0.0),
+              child: OnboardingStepFooter(
+                buttonLabel: "Let's Go!",
+                onPressed: onComplete ??
+                    () {
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(
+                          builder: (_) => MainShell(
+                            speakerName: speakerName,
+                            activeProfile: profile,
+                          ),
+                        ),
+                        (route) => false,
+                      );
+                    },
+                currentStep: 2,
+              ),
+            ),
+          ],
         ),
       ),
     );

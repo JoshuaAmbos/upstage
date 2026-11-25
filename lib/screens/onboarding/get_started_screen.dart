@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/constants/app_assets.dart';
 import '../../core/theme/hud_colors.dart';
-import 'what_is_your_name_screen.dart';
+import 'onboarding_flow_screen.dart';
 import 'widgets/onboarding_route.dart';
 
 class GetStartedScreen extends StatefulWidget {
@@ -56,7 +56,7 @@ class _GetStartedScreenState extends State<GetStartedScreen>
     }
     Navigator.of(context).push(
       buildOnboardingRoute(
-        const WhatIsYourNameScreen(),
+        const OnboardingFlowScreen(),
       ),
     );
   }

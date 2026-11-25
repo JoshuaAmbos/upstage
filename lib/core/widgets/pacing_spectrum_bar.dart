@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../../../core/theme/hud_colors.dart';
+import '../theme/hud_colors.dart';
 
 class PacingSpectrumBar extends StatelessWidget {
   final int minWpm;
