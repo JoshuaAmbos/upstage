@@ -61,48 +61,6 @@ class _GetStartedScreenState extends State<GetStartedScreen>
     );
   }
 
-  Widget _buildBrandHeader(UpstageColors colors) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Hero(
-          tag: 'upstage_brand_logo',
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              AppAssets.logo,
-              width: 26,
-              height: 26,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Container(
-                width: 26,
-                height: 26,
-                color: colors.brandPrimary,
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.mic_rounded,
-                  size: 16,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          'Upstage',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.3,
-            color: colors.textHeading,
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildHeroStage(UpstageColors colors, double heroHeight) {
     final double cardWidth = (heroHeight * 0.78).clamp(200.0, 260.0);
     final double cardHeight = heroHeight * 0.56;
@@ -288,7 +246,6 @@ class _GetStartedScreenState extends State<GetStartedScreen>
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             const SizedBox(height: 14),
-                            _buildBrandHeader(colors),
                             SizedBox(
                               height: (constraints.maxHeight * 0.035)
                                   .clamp(12.0, 28.0),

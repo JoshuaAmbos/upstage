@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/target_profile.dart';
 import '../../../core/theme/hud_colors.dart';
 import '../../../core/widgets/pacing_spectrum_bar.dart';
+import '../../hud/presentation/hud_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final String speakerName;
@@ -104,7 +105,16 @@ class HomeScreen extends StatelessWidget {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: onStartPractice ?? () {},
+                      onPressed: onStartPractice ??
+                          () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<HudSessionSummary>(
+                                builder: (_) => HudScreen(
+                                  profile: activeProfile,
+                                ),
+                              ),
+                            );
+                          },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.brandPrimary,
                         foregroundColor: Colors.white,
