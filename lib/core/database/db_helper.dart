@@ -127,6 +127,22 @@ class DbHelper {
     });
   }
 
+  Future<SpeechProfile?> getProfileById(String profileId) async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.getProfileById(profileId);
+    }
+    await _ensureSeededOnDb(db);
+    final rows = await db.query(
+      DbTables.speechProfiles,
+      where: 'id = ?',
+      whereArgs: [profileId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return SpeechProfile.fromMap(rows.first);
+  }
+
   Future<SpeechProfile> saveProfile(
     SpeechProfile profile, {
     bool setActive = false,
@@ -141,13 +157,68 @@ class DbHelper {
       if (setActive) {
         await txn.update(DbTables.speechProfiles, {'is_active': 0});
       }
-      await txn.insert(
+      final existing = await txn.query(
         DbTables.speechProfiles,
-        effective.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [effective.id],
+        limit: 1,
       );
+      if (existing.isNotEmpty) {
+        await txn.update(
+          DbTables.speechProfiles,
+          effective.toMap(),
+          where: 'id = ?',
+          whereArgs: [effective.id],
+        );
+      } else {
+        await txn.insert(
+          DbTables.speechProfiles,
+          effective.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.abort,
+        );
+      }
     });
     return effective;
+  }
+
+  Future<SpeechProfile> updateProfile(
+    SpeechProfile profile, {
+    bool? setActive,
+  }) async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.updateProfile(profile, setActive: setActive);
+    }
+
+    late SpeechProfile resolved;
+    await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        DbTables.speechProfiles,
+        where: 'id = ?',
+        whereArgs: [profile.id],
+        limit: 1,
+      );
+      if (existingRows.isEmpty) {
+        throw StateError('Profile not found: ${profile.id}');
+      }
+      final existing = SpeechProfile.fromMap(existingRows.first);
+      final effectiveActive = setActive ?? existing.isActive;
+      if (effectiveActive) {
+        await txn.update(DbTables.speechProfiles, {'is_active': 0});
+      }
+      resolved = profile.copyWith(
+        isActive: effectiveActive,
+        createdAt: existing.createdAt,
+      );
+      await txn.update(
+        DbTables.speechProfiles,
+        resolved.toMap(),
+        where: 'id = ?',
+        whereArgs: [profile.id],
+      );
+    });
+    return resolved;
   }
 
   Future<SpeechProfile> saveOnboardingProfile(SpeechProfile profile) async {
@@ -186,18 +257,46 @@ class DbHelper {
     return getActiveProfile();
   }
 
-  Future<void> deleteProfile(String profileId) async {
+  Future<bool> deleteProfile(String profileId) async {
     final db = await _getDb();
     if (db == null) {
-      _fallback.deleteProfile(profileId);
-      return;
+      return _fallback.deleteProfile(profileId);
     }
-    await db.delete(
+    final countResult = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM ${DbTables.speechProfiles}',
+    );
+    final totalCount = (countResult.first['cnt'] as num?)?.toInt() ?? 0;
+    if (totalCount <= 1) {
+      return false;
+    }
+
+    final deleted = await db.delete(
       DbTables.speechProfiles,
       where: 'id = ?',
       whereArgs: [profileId],
     );
     await getActiveProfile();
+    return deleted > 0;
+  }
+
+  Future<Map<String, int>> getSessionCountsByProfile() async {
+    final db = await _getDb();
+    if (db == null) {
+      return _fallback.getSessionCountsByProfile();
+    }
+    final rows = await db.rawQuery('''
+      SELECT profile_id, COUNT(*) AS cnt
+      FROM ${DbTables.rehearsalSessions}
+      GROUP BY profile_id
+    ''');
+    final counts = <String, int>{};
+    for (final row in rows) {
+      final profileId = row['profile_id'] as String?;
+      if (profileId != null) {
+        counts[profileId] = (row['cnt'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return counts;
   }
 
   Future<List<RehearsalSession>> getSessionsForProfile(String profileId) async {
@@ -317,6 +416,11 @@ class _FallbackMemoryStore {
     }
   }
 
+  SpeechProfile? getProfileById(String profileId) {
+    ensureSeeded();
+    return _profiles[profileId];
+  }
+
   SpeechProfile saveProfile(SpeechProfile profile, {bool setActive = false}) {
     if (setActive) {
       for (final entry in _profiles.entries.toList()) {
@@ -326,6 +430,26 @@ class _FallbackMemoryStore {
     final stored = setActive ? profile.copyWith(isActive: true) : profile;
     _profiles[stored.id] = stored;
     return stored;
+  }
+
+  SpeechProfile updateProfile(SpeechProfile profile, {bool? setActive}) {
+    ensureSeeded();
+    final existing = _profiles[profile.id];
+    if (existing == null) {
+      throw StateError('Profile not found: ${profile.id}');
+    }
+    final effectiveActive = setActive ?? existing.isActive;
+    if (effectiveActive) {
+      for (final entry in _profiles.entries.toList()) {
+        _profiles[entry.key] = entry.value.copyWith(isActive: false);
+      }
+    }
+    final updated = profile.copyWith(
+      isActive: effectiveActive,
+      createdAt: existing.createdAt,
+    );
+    _profiles[profile.id] = updated;
+    return updated;
   }
 
   SpeechProfile saveOnboardingProfile(SpeechProfile profile) {
@@ -344,7 +468,11 @@ class _FallbackMemoryStore {
     return saved;
   }
 
-  void deleteProfile(String profileId) {
+  bool deleteProfile(String profileId) {
+    ensureSeeded();
+    if (_profiles.length <= 1 || !_profiles.containsKey(profileId)) {
+      return false;
+    }
     _profiles.remove(profileId);
     final removedSessions = _sessions.values
         .where((s) => s.profileId == profileId)
@@ -355,6 +483,15 @@ class _FallbackMemoryStore {
       _telemetry.remove(sessionId);
     }
     getActiveProfile();
+    return true;
+  }
+
+  Map<String, int> getSessionCountsByProfile() {
+    final counts = <String, int>{};
+    for (final session in _sessions.values) {
+      counts[session.profileId] = (counts[session.profileId] ?? 0) + 1;
+    }
+    return counts;
   }
 
   List<RehearsalSession> getSessionsForProfile(String profileId) {

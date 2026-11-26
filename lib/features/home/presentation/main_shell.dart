@@ -4,9 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/target_profile.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/theme/hud_colors.dart';
-import '../../../core/widgets/pacing_spectrum_bar.dart';
-import '../../profiles/domain/speech_profile.dart';
-import '../../profiles/presentation/providers/profile_providers.dart';
+import '../../profiles/presentation/profiles_screen.dart';
 import '../../settings/presentation/settings_screen.dart';
 import 'home_screen.dart';
 
@@ -70,12 +68,15 @@ class _MainShellState extends State<MainShell> {
         body: IndexedStack(
           index: _currentIndex,
           children: [
-            HomeScreen(
-              speakerName: widget.speakerName,
-              activeProfile: widget.activeProfile,
-              onStartPractice: widget.onStartPractice,
+            TickerMode(
+              enabled: _currentIndex == 0,
+              child: HomeScreen(
+                speakerName: widget.speakerName,
+                activeProfile: widget.activeProfile,
+                onStartPractice: widget.onStartPractice,
+              ),
             ),
-            const _ProfilesTab(),
+            const ProfilesScreen(),
             _MeTab(fallbackSpeakerName: widget.speakerName),
           ],
         ),
@@ -88,7 +89,17 @@ class _MainShellState extends State<MainShell> {
               decoration: BoxDecoration(
                 color: colors.surfaceLevel1,
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: colors.inputBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: Theme.of(context).brightness == Brightness.dark
+                          ? 0.36
+                          : 0.06,
+                    ),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
               child: Row(
                 children: List.generate(_tabs.length, (index) {
@@ -107,10 +118,10 @@ class _MainShellState extends State<MainShell> {
                           duration: const Duration(milliseconds: 220),
                           curve: Curves.easeOutCubic,
                           height: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? colors.brandPrimary
+                                ? AppColors.brandPrimary
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(999),
                           ),
@@ -163,150 +174,6 @@ class _ShellTabItem {
     required this.activeIcon,
     required this.inactiveIcon,
   });
-}
-
-class _ProfilesTab extends ConsumerWidget {
-  const _ProfilesTab();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
-    final profilesAsync = ref.watch(profilesListProvider);
-    final profiles = profilesAsync.value ?? const <SpeechProfile>[];
-
-    return SafeArea(
-      bottom: false,
-      child: SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24.0, 16.0, 24.0, 110.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Profiles',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                letterSpacing: -0.5,
-                color: colors.textHeading,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Manage your speech pacing presets and targets.',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w400,
-                height: 1.4,
-                color: colors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 20),
-            ...profiles.map((profile) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Material(
-                  color: colors.surfaceLevel1,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () {
-                      ref
-                          .read(activeProfileProvider.notifier)
-                          .setActiveProfile(profile.id);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: profile.isActive
-                              ? colors.brandPrimary
-                              : colors.inputBorder,
-                          width: profile.isActive ? 1.5 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  profile.title,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: colors.textHeading,
-                                  ),
-                                ),
-                              ),
-                              if (profile.isActive)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.brandPrimary
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    'ACTIVE',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.6,
-                                      color: colors.brandPrimary,
-                                    ),
-                                  ),
-                                )
-                              else if (profiles.length > 1)
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18,
-                                    color: colors.textMuted,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () {
-                                    ref
-                                        .read(activeProfileProvider.notifier)
-                                        .deleteProfile(profile.id);
-                                  },
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${profile.wpmRangeLabel} • ${profile.durationLabel} • Rush ${profile.rushThresholdLabel}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: colors.textMuted,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          PacingSpectrumBar(
-                            minWpm: profile.minWpm,
-                            maxWpm: profile.maxWpm,
-                            rushThreshold: profile.rushThreshold,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _MeTab extends ConsumerWidget {

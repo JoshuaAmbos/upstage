@@ -410,12 +410,12 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('Good day, Josh!'), findsOneWidget);
-    expect(find.text('0 Runs'), findsOneWidget);
+    expect(find.textContaining('Josh!'), findsOneWidget);
+    expect(find.text('Sessions for Capstone Defense'), findsOneWidget);
 
-    await tester.tap(find.text('Start Practice Session'));
+    await tester.tap(find.byKey(HomeScreen.startPracticeButtonKey));
     await tester.pumpAndSettle();
 
     expect(find.byType(HudScreen), findsOneWidget);
@@ -447,11 +447,13 @@ void main() {
       findsOneWidget,
     );
     await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(HudScreen), findsNothing);
-    expect(find.text('1 Run'), findsOneWidget);
-    expect(find.text('135 WPM'), findsWidgets);
+    expect(find.text('135'), findsOneWidget);
+    expect(find.text('WPM'), findsOneWidget);
   });
 
   testWidgets(
@@ -475,21 +477,30 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Sessions for Capstone Defense'), findsOneWidget);
+    expect(
+      find.text('No sessions recorded yet — tap + to start a practice run.'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(HomeScreen.switchProfileButtonKey));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Switch Speech Profile'), findsOneWidget);
 
     await tester.tap(find.text('5-Minute Pitch'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Sessions for 5-Minute Pitch'), findsOneWidget);
 
     await tester.tap(find.byKey(HomeScreen.settingsButtonKey));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(SettingsScreen), findsOneWidget);
   });
 

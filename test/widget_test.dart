@@ -284,13 +284,13 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text("Let's Go!"));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.byType(OnboardingFlowScreen), findsNothing);
-    expect(find.text('Good day, Josh!'), findsOneWidget);
+    expect(find.textContaining('Josh!'), findsOneWidget);
     expect(find.text('5-Minute Pitch'), findsOneWidget);
-    expect(find.text('Start Practice Session'), findsOneWidget);
+    expect(find.byKey(HomeScreen.startPracticeButtonKey), findsOneWidget);
   });
 
   testWidgets('MainShell switches tabs and triggers Start Practice callback',
@@ -310,10 +310,10 @@ void main() {
     );
 
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('Good day, Speaker!'), findsOneWidget);
+    expect(find.textContaining('Speaker!'), findsOneWidget);
     expect(find.text('Capstone Defense'), findsOneWidget);
 
-    await tester.tap(find.text('Start Practice Session'));
+    await tester.tap(find.byKey(HomeScreen.startPracticeButtonKey));
     await tester.pump();
     expect(started, isTrue);
 
@@ -332,7 +332,7 @@ void main() {
     );
 
     await tester.tap(find.text('Home'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Capstone Defense'), findsOneWidget);
   });
 }

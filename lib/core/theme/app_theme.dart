@@ -28,6 +28,20 @@ class AppTheme {
       scaffoldBackgroundColor: scaffoldBackgroundColor,
       colorScheme: colorScheme,
       extensions: [colorsExtension],
+      cardTheme: CardThemeData(
+        color: colorsExtension.surfaceLevel1,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: colorsExtension.inputBorder,
+        thickness: 1,
+        space: 1,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colorsExtension.surfaceLevel1,

@@ -7,17 +7,20 @@ class AppPrefsKeys {
   static const String speakerName = 'upstage_speaker_name';
   static const String themeMode = 'upstage_theme_mode';
   static const String onboardingCompleted = 'upstage_onboarding_completed';
+  static const String activeProfileId = 'upstage_active_profile_id';
 }
 
 class AppPrefsCache {
   static String? speakerName;
   static ThemeMode? themeMode;
   static bool onboardingCompleted = false;
+  static String? activeProfileId;
 
   static Future<void> preload() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       speakerName = prefs.getString(AppPrefsKeys.speakerName)?.trim();
+      activeProfileId = prefs.getString(AppPrefsKeys.activeProfileId);
       onboardingCompleted =
           prefs.getBool(AppPrefsKeys.onboardingCompleted) ?? false;
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
@@ -35,6 +38,32 @@ class AppPrefsCache {
     speakerName = null;
     themeMode = null;
     onboardingCompleted = false;
+    activeProfileId = null;
+  }
+}
+
+class ActiveProfileIdStore {
+  const ActiveProfileIdStore._();
+
+  static Future<String?> read() async {
+    final cached = AppPrefsCache.activeProfileId;
+    if (cached != null) return cached;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(AppPrefsKeys.activeProfileId);
+      AppPrefsCache.activeProfileId = stored;
+      return stored;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> write(String profileId) async {
+    AppPrefsCache.activeProfileId = profileId;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(AppPrefsKeys.activeProfileId, profileId);
+    } catch (_) {}
   }
 }
 

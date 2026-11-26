@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/models/target_profile.dart';
+
+const Uuid _profileUuid = Uuid();
 
 @immutable
 class SpeechProfile {
@@ -24,6 +27,25 @@ class SpeechProfile {
   });
 
   static const String defaultCapstoneId = 'profile_capstone_defense';
+  static const String deletedProfileTitle = 'Deleted Profile';
+
+  factory SpeechProfile.deletedFallback(String id) {
+    return SpeechProfile(
+      id: id,
+      title: deletedProfileTitle,
+      minWpm: 130,
+      maxWpm: 155,
+      rushThreshold: 170,
+      targetDurationSeconds: 600,
+      createdAt: 0,
+    );
+  }
+
+  bool get isDeletedFallback =>
+      createdAt == 0 && title == deletedProfileTitle;
+
+  String get specSummary =>
+      '$wpmRangeLabel • $durationLabel • Rush >$rushThreshold';
 
   factory SpeechProfile.defaultCapstone({int? createdAt}) {
     return SpeechProfile(
@@ -45,13 +67,9 @@ class SpeechProfile {
     int? createdAt,
   }) {
     final now = createdAt ?? DateTime.now().millisecondsSinceEpoch;
-    final slug = profile.title
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_|_$'), '');
     return SpeechProfile(
-      id: id ?? 'profile_${slug.isEmpty ? 'custom' : slug}_$now',
-      title: profile.title,
+      id: id ?? 'profile_${_profileUuid.v4()}',
+      title: profile.title.trim(),
       minWpm: profile.minWpm,
       maxWpm: profile.maxWpm,
       rushThreshold: profile.rushThreshold,

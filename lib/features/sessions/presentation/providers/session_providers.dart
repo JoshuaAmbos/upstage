@@ -29,12 +29,14 @@ class SessionRepository {
       telemetryPoints: telemetryPoints,
     );
     _ref.invalidate(activeProfileSessionsProvider);
+    _ref.invalidate(profileSessionCountsProvider);
   }
 
   Future<void> deleteSession(String sessionId) async {
     final db = _ref.read(dbHelperProvider);
     await db.deleteSession(sessionId);
     _ref.invalidate(activeProfileSessionsProvider);
+    _ref.invalidate(profileSessionCountsProvider);
   }
 
   Future<List<TelemetryPoint>> getTelemetry(String sessionId) {
