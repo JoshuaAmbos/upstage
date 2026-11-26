@@ -86,6 +86,34 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
     return updated;
   }
 
+  Future<SpeechProfile> duplicateProfile(SpeechProfile source) async {
+    final db = ref.read(dbHelperProvider);
+    final existing = await db.getAllProfiles();
+    final existingTitles =
+        existing.map((p) => p.title.trim().toLowerCase()).toSet();
+
+    var candidateTitle = '${source.title.trim()} (Copy)';
+    var suffix = 2;
+    while (existingTitles.contains(candidateTitle.toLowerCase())) {
+      candidateTitle = '${source.title.trim()} (Copy $suffix)';
+      suffix += 1;
+    }
+
+    final duplicated = SpeechProfile(
+      id: SpeechProfile.fromTargetProfile(source.toTargetProfile()).id,
+      title: candidateTitle,
+      minWpm: source.minWpm,
+      maxWpm: source.maxWpm,
+      rushThreshold: source.rushThreshold,
+      targetDurationSeconds: source.targetDurationSeconds,
+      isActive: false,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    final saved = await db.saveProfile(duplicated, setActive: false);
+    ref.invalidate(profilesListProvider);
+    return saved;
+  }
+
   Future<bool> deleteProfile(String profileId) async {
     final db = ref.read(dbHelperProvider);
     final deleted = await db.deleteProfile(profileId);

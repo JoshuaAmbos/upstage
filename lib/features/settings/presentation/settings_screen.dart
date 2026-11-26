@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/theme/hud_colors.dart';
 
 class SettingsScreen extends StatelessWidget {
+  static const Key darkStageHudSwitchKey = Key('settings_dark_stage_hud_switch');
+
   const SettingsScreen({super.key});
 
   @override
@@ -56,6 +59,7 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final currentTheme = ref.watch(themeModeProvider);
+    final darkStageHud = ref.watch(darkStageHudModeProvider);
     final speakerAsync = ref.watch(speakerNameProvider);
 
     if (!_nameInitialized && speakerAsync.hasValue) {
@@ -157,6 +161,37 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile.adaptive(
+                        key: SettingsScreen.darkStageHudSwitchKey,
+                        contentPadding: EdgeInsets.zero,
+                        value: darkStageHud,
+                        activeTrackColor: colors.brandPrimary,
+                        title: Text(
+                          'Dark Stage HUD Mode',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textHeading,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Force low-glare OLED dark theme during Live Sessions only',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                        onChanged: (enabled) {
+                          HapticFeedback.selectionClick();
+                          ref
+                              .read(darkStageHudModeProvider.notifier)
+                              .setEnabled(enabled);
+                        },
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -194,17 +229,32 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                     Row(
                       children: [
                         Expanded(
-                          child: TextField(
-                            controller: _nameController,
-                            textCapitalization: TextCapitalization.words,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: colors.textPrimary,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: colors.surfaceLevel2,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: colors.inputBorder),
                             ),
-                            decoration: const InputDecoration(
-                              hintText: 'Enter your name',
+                            child: TextField(
+                              controller: _nameController,
+                              textCapitalization: TextCapitalization.words,
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: colors.textPrimary,
+                              ),
+                              decoration: const InputDecoration(
+                                filled: false,
+                                hintText: 'Enter your name',
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                              ),
+                              onSubmitted: (_) => _saveName(),
                             ),
-                            onSubmitted: (_) => _saveName(),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -284,6 +334,96 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              Material(
+                color: colors.surfaceLevel1,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 2,
+                      ),
+                      title: Text(
+                        'Microphone Calibration',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textHeading,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '16 kHz PCM • Sub-250ms stream',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: colors.textMuted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.paceTargetGreen
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Ready',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.paceTargetGreen,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(height: 1, color: colors.surfaceLevel0),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 2,
+                      ),
+                      title: Text(
+                        'Local Offline Storage',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textHeading,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'All speech data is stored privately on this device',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.verified_user_outlined,
+                        size: 18,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              Center(
+                child: Text(
+                  'Upstage • v1.0.0',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -314,8 +454,7 @@ class _ThemeModeOption extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+          child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             decoration: BoxDecoration(
               color: isSelected

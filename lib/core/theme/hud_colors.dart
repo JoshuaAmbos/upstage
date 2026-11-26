@@ -13,8 +13,8 @@ class AppColors {
   static const Color lightLevel2 = Color(0xFFF1F5F9);
   static const Color lightLevel3 = Color(0xFFFFFFFF);
 
-  static const Color brandPrimary = Color(0xFF6366F1);
-  static const Color brandSecondary = Color(0xFF818CF8);
+  static const Color brandPrimary = Color(0xFF4A5ED0);
+  static const Color brandSecondary = Color(0xFF6B7CE0);
 
   static const Color darkButtonPrimaryBg = brandPrimary;
   static const Color darkButtonPrimaryFg = Color(0xFFFFFFFF);

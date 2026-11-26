@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AppPrefsKeys {
   static const String speakerName = 'upstage_speaker_name';
   static const String themeMode = 'upstage_theme_mode';
+  static const String darkStageHudMode = 'upstage_dark_stage_hud_mode';
   static const String onboardingCompleted = 'upstage_onboarding_completed';
   static const String activeProfileId = 'upstage_active_profile_id';
 }
@@ -13,6 +14,7 @@ class AppPrefsKeys {
 class AppPrefsCache {
   static String? speakerName;
   static ThemeMode? themeMode;
+  static bool darkStageHudMode = false;
   static bool onboardingCompleted = false;
   static String? activeProfileId;
 
@@ -21,6 +23,8 @@ class AppPrefsCache {
       final prefs = await SharedPreferences.getInstance();
       speakerName = prefs.getString(AppPrefsKeys.speakerName)?.trim();
       activeProfileId = prefs.getString(AppPrefsKeys.activeProfileId);
+      darkStageHudMode =
+          prefs.getBool(AppPrefsKeys.darkStageHudMode) ?? false;
       onboardingCompleted =
           prefs.getBool(AppPrefsKeys.onboardingCompleted) ?? false;
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
@@ -37,6 +41,7 @@ class AppPrefsCache {
   static void resetForTesting() {
     speakerName = null;
     themeMode = null;
+    darkStageHudMode = false;
     onboardingCompleted = false;
     activeProfileId = null;
   }
@@ -124,6 +129,40 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
         ThemeMode.system => 'system',
       };
       await prefs.setString(AppPrefsKeys.themeMode, serialized);
+    } catch (_) {}
+  }
+}
+
+final darkStageHudModeProvider =
+    NotifierProvider<DarkStageHudModeNotifier, bool>(
+  DarkStageHudModeNotifier.new,
+);
+
+class DarkStageHudModeNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    _loadPersisted();
+    return AppPrefsCache.darkStageHudMode;
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(AppPrefsKeys.darkStageHudMode);
+      if (saved == null) return;
+      AppPrefsCache.darkStageHudMode = saved;
+      if (state != saved) {
+        state = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    AppPrefsCache.darkStageHudMode = enabled;
+    state = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppPrefsKeys.darkStageHudMode, enabled);
     } catch (_) {}
   }
 }

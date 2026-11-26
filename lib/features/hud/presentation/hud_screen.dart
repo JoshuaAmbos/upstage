@@ -300,7 +300,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     );
 
     final telemetry = ref.watch(telemetryEngineProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final darkStageHud = ref.watch(darkStageHudModeProvider);
+    final isDark =
+        darkStageHud || Theme.of(context).brightness == Brightness.dark;
 
     final scaffoldBg = isDark ? AppColors.darkLevel0 : AppColors.lightLevel0;
     final cardBg = isDark ? AppColors.darkLevel1 : AppColors.lightLevel1;
@@ -311,8 +313,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     final secondaryText =
         isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
 
-    final timeReadout =
-        '${_formatSeconds(telemetry.elapsedSeconds)} / ${_formatSeconds(telemetry.profile.targetDurationSeconds)}';
+    final timeReadout = telemetry.profile.isOpenEnded
+        ? _formatSeconds(telemetry.elapsedSeconds)
+        : '${_formatSeconds(telemetry.elapsedSeconds)} / ${_formatSeconds(telemetry.profile.targetDurationSeconds)}';
     final inZoneReadout = telemetry.paceConsistencyScore == null
         ? '--%'
         : '${telemetry.paceConsistencyScore!.round()}%';

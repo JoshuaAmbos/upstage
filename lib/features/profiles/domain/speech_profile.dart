@@ -73,7 +73,8 @@ class SpeechProfile {
       minWpm: profile.minWpm,
       maxWpm: profile.maxWpm,
       rushThreshold: profile.rushThreshold,
-      targetDurationSeconds: profile.durationMinutes * 60,
+      targetDurationSeconds:
+          profile.durationMinutes <= 0 ? 0 : profile.durationMinutes * 60,
       isActive: isActive,
       createdAt: now,
     );
@@ -89,22 +90,37 @@ class SpeechProfile {
     );
   }
 
-  int get durationMinutes =>
-      (targetDurationSeconds / 60).round().clamp(1, 999);
+  bool get isOpenEnded => targetDurationSeconds <= 0;
+
+  int get durationMinutes => isOpenEnded
+      ? 0
+      : (targetDurationSeconds / 60).round().clamp(1, 999);
 
   String get wpmRangeLabel => '$minWpm–$maxWpm WPM';
 
   String get formattedDuration {
+    if (isOpenEnded) return 'Open-Ended';
     final mins = (targetDurationSeconds ~/ 60).toString().padLeft(2, '0');
     final secs = (targetDurationSeconds % 60).toString().padLeft(2, '0');
     return '$mins:$secs';
   }
 
   String get durationLabel {
+    if (isOpenEnded) return 'Open-Ended';
     if (targetDurationSeconds % 60 == 0) {
       return '${targetDurationSeconds ~/ 60}:00 min';
     }
     return formattedDuration;
+  }
+
+  String get shortDurationLabel {
+    if (isOpenEnded) return 'Open-Ended';
+    return '$durationMinutes min';
+  }
+
+  String get compactDurationLabel {
+    if (isOpenEnded) return 'Open';
+    return '${durationMinutes}m';
   }
 
   String get rushThresholdLabel => '>$rushThreshold WPM';

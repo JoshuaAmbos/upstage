@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/target_profile.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../me/presentation/me_screen.dart';
 import '../../profiles/presentation/profiles_screen.dart';
-import '../../settings/presentation/settings_screen.dart';
 import 'home_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -76,8 +75,11 @@ class _MainShellState extends State<MainShell> {
                 onStartPractice: widget.onStartPractice,
               ),
             ),
-            const ProfilesScreen(),
-            _MeTab(fallbackSpeakerName: widget.speakerName),
+            TickerMode(
+              enabled: _currentIndex == 1,
+              child: const ProfilesScreen(),
+            ),
+            MeScreen(fallbackSpeakerName: widget.speakerName),
           ],
         ),
         bottomNavigationBar: SafeArea(
@@ -174,99 +176,4 @@ class _ShellTabItem {
     required this.activeIcon,
     required this.inactiveIcon,
   });
-}
-
-class _MeTab extends ConsumerWidget {
-  final String fallbackSpeakerName;
-
-  const _MeTab({required this.fallbackSpeakerName});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
-    final speakerAsync = ref.watch(speakerNameProvider);
-    final savedName = speakerAsync.value?.trim() ?? '';
-    final name = savedName.isNotEmpty ? savedName : fallbackSpeakerName;
-
-    return SafeArea(
-      bottom: false,
-      child: SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24.0, 16.0, 24.0, 110.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Me',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                letterSpacing: -0.5,
-                color: colors.textHeading,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Speaker preferences and practice history.',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w400,
-                height: 1.4,
-                color: colors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 20),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: colors.surfaceLevel1,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colors.inputBorder),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor:
-                        colors.brandPrimary.withValues(alpha: 0.16),
-                    child: Text(
-                      name.isNotEmpty ? name[0].toUpperCase() : 'S',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: colors.brandPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      name,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: colors.textHeading,
-                      ),
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const SettingsScreen(),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.settings_rounded, size: 16),
-                    label: const Text('Settings'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

@@ -166,16 +166,18 @@ void main() {
 
     // Navigate to Profiles tab.
     await tester.tap(find.text('Profiles'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(ProfilesScreen), findsOneWidget);
-    expect(find.text('1 rehearsal run'), findsOneWidget);
-    // Sole profile cannot be deleted.
-    expect(find.byKey(ValueKey('delete_profile_${seeded.id}')), findsNothing);
+    expect(find.text('Target Cadence'), findsOneWidget);
+    expect(find.text('Duration & Rush Limit'), findsOneWidget);
+    expect(find.text('Saved Profiles'), findsOneWidget);
 
     // Open New Speech Profile editor sheet.
     await tester.tap(find.byKey(ProfilesScreen.createProfileButtonKey));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('New Speech Profile'), findsOneWidget);
 
     // Validate duplicate title & invalid WPM bounds.
@@ -188,7 +190,8 @@ void main() {
     await tester.enterText(find.byKey(ProfileEditorSheet.rushFieldKey), '135');
     await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
     await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(
       find.text('A profile with this title already exists.'),
@@ -197,7 +200,7 @@ void main() {
     expect(find.text('Must be > Min'), findsOneWidget);
     expect(find.text('Must be > Max'), findsOneWidget);
 
-    // Fix fields and create a valid custom profile as active.
+    // Fix fields, toggle Set Target Duration OFF (Open-Ended), and create.
     await tester.enterText(
       find.byKey(ProfileEditorSheet.titleFieldKey),
       'Investor Demo',
@@ -205,20 +208,29 @@ void main() {
     await tester.enterText(find.byKey(ProfileEditorSheet.minWpmFieldKey), '135');
     await tester.enterText(find.byKey(ProfileEditorSheet.maxWpmFieldKey), '160');
     await tester.enterText(find.byKey(ProfileEditorSheet.rushFieldKey), '175');
-    await tester.enterText(
-      find.byKey(ProfileEditorSheet.durationFieldKey),
-      '8',
-    );
+    await tester.ensureVisible(find.byKey(ProfileEditorSheet.durationToggleKey));
+    await tester.tap(find.byKey(ProfileEditorSheet.durationToggleKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Open-Ended / No Limit'), findsOneWidget);
+
     await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
     await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Investor Demo'), findsOneWidget);
-    expect(find.text('135–160 WPM • 8:00 min • Rush >175 WPM'), findsOneWidget);
+    expect(find.text('Investor Demo'), findsWidgets);
+    expect(find.text('Open-Ended'), findsOneWidget);
+    expect(find.text('135–160 WPM • Open'), findsOneWidget);
 
-    // Edit Capstone Defense and verify its 1 rehearsal run remains intact.
-    await tester.tap(find.byKey(ValueKey('edit_profile_${seeded.id}')));
-    await tester.pumpAndSettle();
+    // Edit Capstone Defense via popup menu and verify its session remains intact.
+    await tester.ensureVisible(find.byKey(ValueKey('profile_menu_${seeded.id}')));
+    await tester.tap(find.byKey(ValueKey('profile_menu_${seeded.id}')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Edit Speech Profile'), findsOneWidget);
 
     await tester.enterText(
@@ -227,14 +239,20 @@ void main() {
     );
     await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
     await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Capstone Final'), findsOneWidget);
-    expect(find.text('1 rehearsal run'), findsOneWidget);
+    expect((await db.getSessionsForProfile(seeded.id)).length, 1);
 
-    // Delete Capstone Final and confirm cascade warning shows "1 recorded rehearsal session".
-    await tester.tap(find.byKey(ValueKey('delete_profile_${seeded.id}')));
-    await tester.pumpAndSettle();
+    // Delete Capstone Final via popup menu and confirm cascade warning.
+    await tester.ensureVisible(find.byKey(ValueKey('profile_menu_${seeded.id}')));
+    await tester.tap(find.byKey(ValueKey('profile_menu_${seeded.id}')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Delete'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Delete Profile?'), findsOneWidget);
     expect(
       find.textContaining('1 recorded rehearsal session'),
@@ -242,7 +260,8 @@ void main() {
     );
 
     await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Capstone Final'), findsNothing);
     expect(await db.getSessionsForProfile(seeded.id), isEmpty);

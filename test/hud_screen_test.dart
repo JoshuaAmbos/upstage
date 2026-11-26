@@ -414,6 +414,8 @@ void main() {
 
     expect(find.textContaining('Josh!'), findsOneWidget);
     expect(find.text('Sessions for Capstone Defense'), findsOneWidget);
+    expect(find.byKey(const Key('home_sessions_count_pill')), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
 
     await tester.tap(find.byKey(HomeScreen.startPracticeButtonKey));
     await tester.pumpAndSettle();
@@ -452,8 +454,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(HudScreen), findsNothing);
+    expect(find.text('Avg. Words-per-minute'), findsOneWidget);
+    expect(find.text('Pace Consistency %'), findsOneWidget);
+    expect(find.text('135 WPM'), findsOneWidget);
     expect(find.text('135'), findsOneWidget);
     expect(find.text('WPM'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
   });
 
   testWidgets(
@@ -481,8 +487,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Sessions for Capstone Defense'), findsOneWidget);
+    expect(find.byKey(const Key('home_sessions_count_pill')), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
     expect(
-      find.text('No sessions recorded yet — tap + to start a practice run.'),
+      find.text(
+        'No sessions recorded yet — tap the microphone button to start a practice run.',
+      ),
       findsOneWidget,
     );
 

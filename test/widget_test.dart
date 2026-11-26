@@ -318,16 +318,17 @@ void main() {
     expect(started, isTrue);
 
     await tester.tap(find.text('Profiles'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(
-      find.text('Manage your speech pacing presets and targets.'),
+      find.text('Manage your speech pacing presets and targets'),
       findsOneWidget,
     );
 
     await tester.tap(find.text('Me'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Speaker preferences and practice history.'),
+      find.text('Speaker profile and account details'),
       findsOneWidget,
     );
 

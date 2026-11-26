@@ -5,6 +5,7 @@ import '../../../core/constants/app_assets.dart';
 import '../../../core/models/target_profile.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/pulsing_hero_fab.dart';
 import '../../hud/presentation/hud_screen.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../../profiles/presentation/providers/profile_providers.dart';
@@ -77,27 +78,27 @@ class _HomeScreenBody extends ConsumerWidget {
 
   String _formatHeaderDate(DateTime now) {
     const weekdays = [
-      'MONDAY',
-      'TUESDAY',
-      'WEDNESDAY',
-      'THURSDAY',
-      'FRIDAY',
-      'SATURDAY',
-      'SUNDAY',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
     ];
     const months = [
-      'JANUARY',
-      'FEBRUARY',
-      'MARCH',
-      'APRIL',
-      'MAY',
-      'JUNE',
-      'JULY',
-      'AUGUST',
-      'SEPTEMBER',
-      'OCTOBER',
-      'NOVEMBER',
-      'DECEMBER',
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     return '${weekdays[now.weekday - 1]}, ${months[now.month - 1]} ${now.day}';
   }
@@ -239,12 +240,24 @@ class _HomeScreenBody extends ConsumerWidget {
         SpeechProfile.fromTargetProfile(fallbackProfile, isActive: true);
 
     final List<RehearsalSession> sessions = sessionsAsync.value ?? const [];
+    final bool hasSessions = sessions.isNotEmpty;
+    final double meanWpm = hasSessions
+        ? sessions.fold<double>(0.0, (sum, s) => sum + s.averageWpm) /
+            sessions.length
+        : 0.0;
+    final double meanConsistency = hasSessions
+        ? sessions.fold<double>(
+              0.0,
+              (sum, s) => sum + s.paceConsistencyScore,
+            ) /
+            sessions.length
+        : 0.0;
     final List<RehearsalSession> recentSessions = sessions.take(5).toList();
     final now = DateTime.now();
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: ColoredBox(
+      child: Material(
         color: colors.surfaceLevel0,
         child: SafeArea(
           bottom: false,
@@ -270,14 +283,25 @@ class _HomeScreenBody extends ConsumerWidget {
                   colors: colors,
                   activeProfile: activeProfile,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _buildProfileStatsSection(
+                    colors: colors,
+                    activeProfile: activeProfile,
+                    hasSessions: hasSessions,
+                    meanWpm: meanWpm,
+                    meanConsistency: meanConsistency,
+                  ),
+                ),
+                const SizedBox(height: 20),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: _buildSessionsHeader(
                     context: context,
                     colors: colors,
                     activeProfile: activeProfile,
-                    hasSessions: sessions.isNotEmpty,
+                    sessionCount: sessions.length,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -318,21 +342,20 @@ class _HomeScreenBody extends ConsumerWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 22,
+                  fontSize: 24,
                   fontWeight: FontWeight.bold,
                   letterSpacing: -0.4,
                   color: colors.textHeading,
                 ),
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: 4),
               Text(
                 dateLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.9,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
                   color: colors.textMuted,
                 ),
               ),
@@ -389,8 +412,8 @@ class _HomeScreenBody extends ConsumerWidget {
                 onTap: () => _openProfileSwitcher(context, activeProfile),
                 child: Container(
                   width: double.infinity,
-                  constraints: const BoxConstraints(minHeight: 124),
-                  padding: const EdgeInsets.fromLTRB(148, 18, 18, 22),
+                  height: 148,
+                  padding: const EdgeInsets.fromLTRB(148, 16, 18, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -501,8 +524,10 @@ class _HomeScreenBody extends ConsumerWidget {
           Positioned(
             right: 8,
             bottom: 0,
-            child: _PulsingMicFab(
+            child: PulsingHeroFab(
               buttonKey: HomeScreen.startPracticeButtonKey,
+              icon: Icons.mic_rounded,
+              tooltip: 'Start Session',
               ringBorderColor: colors.surfaceLevel0,
               onPressed: () => _startSession(context, activeProfile),
             ),
@@ -512,11 +537,64 @@ class _HomeScreenBody extends ConsumerWidget {
     );
   }
 
+  Widget _buildProfileStatsSection({
+    required UpstageColors colors,
+    required SpeechProfile activeProfile,
+    required bool hasSessions,
+    required double meanWpm,
+    required double meanConsistency,
+  }) {
+    final Color wpmColor = hasSessions
+        ? _speedAccentColor(meanWpm, activeProfile)
+        : colors.textHeading;
+    final Color consistencyColor = !hasSessions
+        ? colors.textHeading
+        : (meanConsistency >= 75
+            ? AppColors.paceTargetGreen
+            : (meanConsistency >= 50
+                ? AppColors.paceSlowBlue
+                : AppColors.paceRushRed));
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel1,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(
+              child: _ProfileStatColumn(
+                label: 'Avg. Words-per-minute',
+                value: hasSessions ? '${meanWpm.round()} WPM' : '-- WPM',
+                valueColor: wpmColor,
+              ),
+            ),
+            Container(
+              width: 1,
+              margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              color: colors.surfaceLevel2,
+            ),
+            Expanded(
+              child: _ProfileStatColumn(
+                label: 'Pace Consistency %',
+                value: hasSessions ? '${meanConsistency.round()} %' : '-- %',
+                valueColor: consistencyColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSessionsHeader({
     required BuildContext context,
     required UpstageColors colors,
     required SpeechProfile activeProfile,
-    required bool hasSessions,
+    required int sessionCount,
   }) {
     return Row(
       children: [
@@ -533,7 +611,8 @@ class _HomeScreenBody extends ConsumerWidget {
             ),
           ),
         ),
-        if (hasSessions)
+        if (sessionCount > 0) ...[
+          const SizedBox(width: 8),
           TextButton(
             key: HomeScreen.viewAllRunsButtonKey,
             onPressed: () => _openAllRunsSheet(context, activeProfile),
@@ -551,6 +630,25 @@ class _HomeScreenBody extends ConsumerWidget {
               ),
             ),
           ),
+        ],
+        const SizedBox(width: 8),
+        Container(
+          key: const Key('home_sessions_count_pill'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: colors.surfaceLevel2,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            '$sessionCount',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: colors.textSecondary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -563,58 +661,56 @@ class _HomeScreenBody extends ConsumerWidget {
     required SpeechProfile activeProfile,
   }) {
     if (sessions.isEmpty) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-        decoration: BoxDecoration(
-          color: colors.surfaceLevel1,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.mic_none_rounded,
-              size: 18,
-              color: colors.textMuted,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'No sessions recorded yet — tap the microphone button to start a practice run.',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.35,
-                  color: colors.textMuted,
+      return Material(
+        color: colors.surfaceLevel1,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+          child: Row(
+            children: [
+              Icon(
+                Icons.mic_none_rounded,
+                size: 18,
+                color: colors.textMuted,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'No sessions recorded yet — tap the microphone button to start a practice run.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.35,
+                    color: colors.textMuted,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: ColoredBox(
-        color: colors.surfaceLevel1,
-        child: Column(
-          children: [
-            for (int i = 0; i < sessions.length; i++) ...[
-              _buildSessionListRow(
-                context: context,
-                ref: ref,
-                colors: colors,
-                session: sessions[i],
-                profile: activeProfile,
+    return Material(
+      color: colors.surfaceLevel1,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (int i = 0; i < sessions.length; i++) ...[
+            _buildSessionListRow(
+              context: context,
+              ref: ref,
+              colors: colors,
+              session: sessions[i],
+              profile: activeProfile,
+            ),
+            if (i < sessions.length - 1)
+              Container(
+                height: 1,
+                color: colors.surfaceLevel2,
               ),
-              if (i < sessions.length - 1)
-                Container(
-                  height: 1,
-                  color: colors.surfaceLevel2,
-                ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -718,134 +814,53 @@ class _HomeScreenBody extends ConsumerWidget {
   }
 }
 
-class _PulsingMicFab extends StatefulWidget {
-  final Key buttonKey;
-  final Color ringBorderColor;
-  final VoidCallback onPressed;
+class _ProfileStatColumn extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color valueColor;
 
-  const _PulsingMicFab({
-    required this.buttonKey,
-    required this.ringBorderColor,
-    required this.onPressed,
+  const _ProfileStatColumn({
+    required this.label,
+    required this.value,
+    required this.valueColor,
   });
 
   @override
-  State<_PulsingMicFab> createState() => _PulsingMicFabState();
-}
-
-class _PulsingMicFabState extends State<_PulsingMicFab>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _pulseScale;
-  late final Animation<double> _pulseOpacity;
-  late final Animation<double> _buttonBreath;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1700),
-    )..repeat();
-
-    _pulseScale = Tween<double>(begin: 1.0, end: 1.44).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOutCubic,
-      ),
-    );
-    _pulseOpacity = Tween<double>(begin: 0.45, end: 0.0).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOut,
-      ),
-    );
-    _buttonBreath = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 1.06)
-            .chain(CurveTween(curve: Curves.easeInOut)),
-        weight: 45,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.06, end: 1.0)
-            .chain(CurveTween(curve: Curves.easeInOut)),
-        weight: 55,
-      ),
-    ]).animate(_controller);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 72,
-      height: 72,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          IgnorePointer(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                return Transform.scale(
-                  scale: _pulseScale.value,
-                  child: Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.brandPrimary
-                          .withValues(alpha: _pulseOpacity.value),
-                    ),
-                  ),
-                );
-              },
+    final colors = context.colors;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: colors.textMuted,
             ),
           ),
-          ScaleTransition(
-            scale: _buttonBreath,
-            child: Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.brandPrimary,
-                border: Border.all(
-                  color: widget.ringBorderColor,
-                  width: 3,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.brandPrimary.withValues(alpha: 0.35),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Material(
-                color: Colors.transparent,
-                shape: const CircleBorder(),
-                child: IconButton(
-                  key: widget.buttonKey,
-                  tooltip: 'Start Session',
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(
-                    Icons.mic_rounded,
-                    size: 25,
-                    color: Colors.white,
-                  ),
-                  onPressed: widget.onPressed,
-                ),
-              ),
+        ),
+        const SizedBox(height: 10),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              letterSpacing: -0.4,
+              color: valueColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 4),
+      ],
     );
   }
 }

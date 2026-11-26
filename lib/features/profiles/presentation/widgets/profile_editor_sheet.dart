@@ -20,14 +20,62 @@ Future<SpeechProfile?> showProfileEditorSheet(
   );
 }
 
+class _QuickFillPreset {
+  final String label;
+  final int minWpm;
+  final int maxWpm;
+  final int rushThreshold;
+  final int durationMinutes;
+
+  const _QuickFillPreset({
+    required this.label,
+    required this.minWpm,
+    required this.maxWpm,
+    required this.rushThreshold,
+    required this.durationMinutes,
+  });
+}
+
 class ProfileEditorSheet extends ConsumerStatefulWidget {
   static const Key titleFieldKey = Key('profile_editor_title_field');
   static const Key minWpmFieldKey = Key('profile_editor_min_wpm_field');
   static const Key maxWpmFieldKey = Key('profile_editor_max_wpm_field');
   static const Key rushFieldKey = Key('profile_editor_rush_field');
   static const Key durationFieldKey = Key('profile_editor_duration_field');
+  static const Key durationToggleKey = Key('profile_editor_duration_toggle');
   static const Key setActiveSwitchKey = Key('profile_editor_set_active_switch');
   static const Key submitButtonKey = Key('profile_editor_submit_button');
+
+  static const List<_QuickFillPreset> _quickFillPresets = [
+    _QuickFillPreset(
+      label: 'Thesis Defense',
+      minWpm: 130,
+      maxWpm: 155,
+      rushThreshold: 170,
+      durationMinutes: 10,
+    ),
+    _QuickFillPreset(
+      label: '5-Min Pitch',
+      minWpm: 145,
+      maxWpm: 165,
+      rushThreshold: 180,
+      durationMinutes: 5,
+    ),
+    _QuickFillPreset(
+      label: 'Debate Round',
+      minWpm: 120,
+      maxWpm: 140,
+      rushThreshold: 160,
+      durationMinutes: 7,
+    ),
+    _QuickFillPreset(
+      label: 'Freestyle Practice',
+      minWpm: 130,
+      maxWpm: 155,
+      rushThreshold: 170,
+      durationMinutes: 0,
+    ),
+  ];
 
   final SpeechProfile? initialProfile;
 
@@ -43,9 +91,6 @@ class ProfileEditorSheet extends ConsumerStatefulWidget {
 }
 
 class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
-  static const double _sliderMinWpm = 90;
-  static const double _sliderMaxWpm = 200;
-
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _minWpmController;
@@ -53,6 +98,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
   late final TextEditingController _rushController;
   late final TextEditingController _durationController;
 
+  late bool _hasTargetDuration;
   late bool _setAsActive;
   bool _isSaving = false;
 
@@ -60,6 +106,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
   void initState() {
     super.initState();
     final initial = widget.initialProfile;
+    _hasTargetDuration = initial == null || !initial.isOpenEnded;
     _titleController = TextEditingController(text: initial?.title ?? '');
     _minWpmController = TextEditingController(
       text: (initial?.minWpm ?? 130).toString(),
@@ -71,13 +118,17 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
       text: (initial?.rushThreshold ?? 170).toString(),
     );
     _durationController = TextEditingController(
-      text: (initial?.durationMinutes ?? 10).toString(),
+      text: ((initial != null && !initial.isOpenEnded)
+              ? initial.durationMinutes
+              : 10)
+          .toString(),
     );
     _setAsActive = initial?.isActive ?? true;
 
     _minWpmController.addListener(_onSpectrumTextChanged);
     _maxWpmController.addListener(_onSpectrumTextChanged);
     _rushController.addListener(_onSpectrumTextChanged);
+    _durationController.addListener(_onSpectrumTextChanged);
   }
 
   @override
@@ -85,6 +136,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     _minWpmController.removeListener(_onSpectrumTextChanged);
     _maxWpmController.removeListener(_onSpectrumTextChanged);
     _rushController.removeListener(_onSpectrumTextChanged);
+    _durationController.removeListener(_onSpectrumTextChanged);
     _titleController.dispose();
     _minWpmController.dispose();
     _maxWpmController.dispose();
@@ -100,42 +152,73 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
   }
 
   int get _previewMinWpm =>
-      (int.tryParse(_minWpmController.text.trim()) ?? 130).clamp(75, 195);
+      (int.tryParse(_minWpmController.text.trim()) ?? 130).clamp(80, 200);
 
   int get _previewMaxWpm {
     final parsed = int.tryParse(_maxWpmController.text.trim()) ?? 155;
-    return parsed > _previewMinWpm ? parsed : _previewMinWpm + 10;
+    final clamped = parsed.clamp(90, 220);
+    return clamped > _previewMinWpm ? clamped : (_previewMinWpm + 5).clamp(90, 220);
   }
 
   int get _previewRushWpm {
     final parsed = int.tryParse(_rushController.text.trim()) ?? 170;
-    return parsed > _previewMaxWpm ? parsed : _previewMaxWpm + 15;
+    final clamped = parsed.clamp(110, 250);
+    return clamped > _previewMaxWpm ? clamped : (_previewMaxWpm + 5).clamp(110, 250);
   }
 
-  void _applyPresetTemplate(TargetProfile preset) {
+  int get _previewDurationMinutes =>
+      (int.tryParse(_durationController.text.trim()) ?? 10).clamp(1, 60);
+
+  void _applyQuickFillPreset(_QuickFillPreset preset) {
     HapticFeedback.selectionClick();
     final currentTitle = _titleController.text.trim();
     final matchesPresetOrEmpty = currentTitle.isEmpty ||
-        TargetProfile.presets.any(
-          (p) => p.title.toLowerCase() == currentTitle.toLowerCase(),
+        ProfileEditorSheet._quickFillPresets.any(
+          (p) => p.label.toLowerCase() == currentTitle.toLowerCase(),
         );
     if (matchesPresetOrEmpty) {
-      _titleController.text = preset.title;
+      _titleController.text = preset.label;
     }
     _minWpmController.text = preset.minWpm.toString();
     _maxWpmController.text = preset.maxWpm.toString();
     _rushController.text = preset.rushThreshold.toString();
-    _durationController.text = preset.durationMinutes.toString();
+    if (preset.durationMinutes <= 0) {
+      _hasTargetDuration = false;
+    } else {
+      _hasTargetDuration = true;
+      _durationController.text = preset.durationMinutes.toString();
+    }
     setState(() {});
   }
 
-  void _onRangeSliderChanged(RangeValues values) {
-    final int nextMin = values.start.round();
-    final int nextMax = values.end.round();
-    if (nextMin == _previewMinWpm && nextMax == _previewMaxWpm) return;
+  void _setMinWpm(int nextMin) {
     HapticFeedback.selectionClick();
-    _minWpmController.text = nextMin.toString();
-    _maxWpmController.text = nextMax.toString();
+    final minVal = nextMin.clamp(80, 200);
+    _minWpmController.text = minVal.toString();
+    if (_previewMaxWpm <= minVal) {
+      final nextMax = (minVal + 5).clamp(90, 220);
+      _maxWpmController.text = nextMax.toString();
+      if (_previewRushWpm <= nextMax) {
+        _rushController.text = (nextMax + 5).clamp(110, 250).toString();
+      }
+    }
+  }
+
+  void _setMaxWpm(int nextMax) {
+    HapticFeedback.selectionClick();
+    final minAllowed = (_previewMinWpm + 5).clamp(90, 220);
+    final maxVal = nextMax.clamp(minAllowed, 220);
+    _maxWpmController.text = maxVal.toString();
+    if (_previewRushWpm <= maxVal) {
+      _rushController.text = (maxVal + 5).clamp(110, 250).toString();
+    }
+  }
+
+  void _setRushWpm(int nextRush) {
+    HapticFeedback.selectionClick();
+    final minAllowed = (_previewMaxWpm + 5).clamp(110, 250);
+    final rushVal = nextRush.clamp(minAllowed, 250);
+    _rushController.text = rushVal.toString();
   }
 
   String? _validatePositiveInt(
@@ -149,7 +232,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     return null;
   }
 
-  Future<void> _handleSave(List<SpeechProfile> existingProfiles) async {
+  Future<void> _handleSave() async {
     if (_isSaving) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
@@ -160,7 +243,9 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     final minWpm = int.parse(_minWpmController.text.trim());
     final maxWpm = int.parse(_maxWpmController.text.trim());
     final rushThreshold = int.parse(_rushController.text.trim());
-    final durationMinutes = int.parse(_durationController.text.trim());
+    final durationMinutes = _hasTargetDuration
+        ? int.parse(_durationController.text.trim())
+        : 0;
 
     try {
       final notifier = ref.read(activeProfileProvider.notifier);
@@ -205,24 +290,19 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? AppColors.darkLevel3 : AppColors.lightLevel3;
     final profilesAsync = ref.watch(profilesListProvider);
     final existingProfiles = profilesAsync.value ?? const <SpeechProfile>[];
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-
-    final double sliderStart =
-        _previewMinWpm.toDouble().clamp(_sliderMinWpm, _sliderMaxWpm - 5);
-    final double sliderEnd =
-        _previewMaxWpm.toDouble().clamp(sliderStart + 5, _sliderMaxWpm);
-
     final bool lockedActive = widget.initialProfile?.isActive ?? false;
 
     return Padding(
       padding: EdgeInsets.only(bottom: keyboardInset),
       child: Container(
         decoration: BoxDecoration(
-          color: colors.surfaceLevel1,
+          color: sheetBg,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: colors.inputBorder),
         ),
         child: SafeArea(
           top: false,
@@ -240,7 +320,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: colors.inputBorder,
+                        color: colors.surfaceLevel2,
                         borderRadius: BorderRadius.circular(999),
                       ),
                     ),
@@ -267,8 +347,8 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                             const SizedBox(height: 4),
                             Text(
                               widget.isEditing
-                                  ? 'Adjust target WPM zone, rush limit, or rehearsal duration.'
-                                  : 'Choose a template or set custom pacing targets.',
+                                  ? 'Adjust target cadence, rush threshold, or duration goal.'
+                                  : 'Choose a quick-fill preset or customize your pace targets.',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 height: 1.35,
@@ -292,7 +372,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                   if (!widget.isEditing) ...[
                     const SizedBox(height: 16),
                     Text(
-                      'TEMPLATES',
+                      'QUICK-FILL PRESETS',
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
@@ -304,30 +384,62 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: TargetProfile.presets.map((preset) {
+                      children: ProfileEditorSheet._quickFillPresets
+                          .map((preset) {
                         return ActionChip(
                           backgroundColor: colors.surfaceLevel2,
-                          side: BorderSide(color: colors.inputBorder),
+                          side: BorderSide.none,
                           label: Text(
-                            preset.title,
+                            preset.label,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                               color: colors.textPrimary,
                             ),
                           ),
-                          onPressed: () => _applyPresetTemplate(preset),
+                          onPressed: () => _applyQuickFillPreset(preset),
                         );
                       }).toList(),
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  _EditorLabeledField(
+                    label: 'Profile Title',
+                    child: TextFormField(
+                      key: ProfileEditorSheet.titleFieldKey,
+                      controller: _titleController,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      style: TextStyle(fontSize: 15, color: colors.textPrimary),
+                      cursorColor: colors.brandPrimary,
+                      decoration: InputDecoration(
+                        fillColor: colors.surfaceLevel2,
+                        hintText: 'e.g. Keynote Practice',
+                      ),
+                      validator: (value) {
+                        final trimmed = value?.trim() ?? '';
+                        if (trimmed.isEmpty) {
+                          return 'Please enter a profile title.';
+                        }
+                        final duplicate = existingProfiles.any(
+                          (p) =>
+                              p.id != widget.initialProfile?.id &&
+                              p.title.trim().toLowerCase() ==
+                                  trimmed.toLowerCase(),
+                        );
+                        if (duplicate) {
+                          return 'A profile with this title already exists.';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: colors.surfaceLevel2,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: colors.inputBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -336,7 +448,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                           children: [
                             Expanded(
                               child: Text(
-                                'LIVE SPECTRUM',
+                                '3-ZONE PACING PREVIEW',
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 10.5,
@@ -370,60 +482,35 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                           maxWpm: _previewMaxWpm,
                           rushThreshold: _previewRushWpm,
                         ),
-                        const SizedBox(height: 4),
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            activeTrackColor: colors.paceTarget,
-                            inactiveTrackColor: colors.inputBorder,
-                            thumbColor: colors.brandPrimary,
-                            overlayColor:
-                                colors.brandPrimary.withValues(alpha: 0.14),
-                            trackHeight: 4,
-                          ),
-                          child: RangeSlider(
-                            values: RangeValues(sliderStart, sliderEnd),
-                            min: _sliderMinWpm,
-                            max: _sliderMaxWpm,
-                            divisions: (_sliderMaxWpm - _sliderMinWpm).toInt(),
-                            onChanged: _onRangeSliderChanged,
-                          ),
+                        const SizedBox(height: 10),
+                        _CadenceSliderRow(
+                          label: 'Min WPM',
+                          value: _previewMinWpm.toDouble(),
+                          min: 80,
+                          max: 200,
+                          accentColor: colors.paceSlow,
+                          onChanged: (v) => _setMinWpm(v.round()),
+                        ),
+                        _CadenceSliderRow(
+                          label: 'Max WPM',
+                          value: _previewMaxWpm.toDouble(),
+                          min: 90,
+                          max: 220,
+                          accentColor: colors.paceTarget,
+                          onChanged: (v) => _setMaxWpm(v.round()),
+                        ),
+                        _CadenceSliderRow(
+                          label: 'Rush Limit',
+                          value: _previewRushWpm.toDouble(),
+                          min: 110,
+                          max: 250,
+                          accentColor: colors.paceRush,
+                          onChanged: (v) => _setRushWpm(v.round()),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  _EditorLabeledField(
-                    label: 'Profile Title',
-                    child: TextFormField(
-                      key: ProfileEditorSheet.titleFieldKey,
-                      controller: _titleController,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: TextInputAction.next,
-                      style: TextStyle(fontSize: 15, color: colors.textPrimary),
-                      cursorColor: colors.brandPrimary,
-                      decoration: InputDecoration(
-                        fillColor: colors.surfaceLevel2,
-                        hintText: 'e.g. Keynote Practice',
-                      ),
-                      validator: (value) {
-                        final trimmed = value?.trim() ?? '';
-                        if (trimmed.isEmpty) {
-                          return 'Please enter a profile title.';
-                        }
-                        final duplicate = existingProfiles.any(
-                          (p) =>
-                              p.id != widget.initialProfile?.id &&
-                              p.title.trim().toLowerCase() ==
-                                  trimmed.toLowerCase(),
-                        );
-                        if (duplicate) {
-                          return 'A profile with this title already exists.';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -442,7 +529,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: _EditorLabeledField(
                           label: 'Max WPM',
@@ -468,12 +555,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                      const SizedBox(width: 10),
                       Expanded(
                         child: _EditorLabeledField(
                           label: 'Rush Limit',
@@ -499,28 +581,123 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _EditorLabeledField(
-                          label: 'Duration (mins)',
-                          child: _buildNumberField(
-                            fieldKey: ProfileEditorSheet.durationFieldKey,
-                            controller: _durationController,
-                            colors: colors,
-                            hint: '10',
-                            action: TextInputAction.done,
-                            onSubmitted: (_) => _handleSave(existingProfiles),
-                            validator: (value) => _validatePositiveInt(
-                              value,
-                              maxAllowed: 240,
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 14),
-                  if (!lockedActive)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceLevel2,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Set Target Duration',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _hasTargetDuration
+                                        ? 'Timed Goal ($_previewDurationMinutes min)'
+                                        : 'Open-Ended / No Limit',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.textMuted,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch.adaptive(
+                              key: ProfileEditorSheet.durationToggleKey,
+                              value: _hasTargetDuration,
+                              activeTrackColor: colors.brandPrimary,
+                              onChanged: (value) {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  _hasTargetDuration = value;
+                                  if (value &&
+                                      (int.tryParse(
+                                                _durationController.text.trim(),
+                                              ) ??
+                                              0) <=
+                                          0) {
+                                    _durationController.text = '10';
+                                  }
+                                });
+                              },
+                            ),
+                          ],
+                        ),
+                        if (_hasTargetDuration) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    activeTrackColor: colors.brandPrimary,
+                                    inactiveTrackColor: colors.surfaceLevel1,
+                                    thumbColor: colors.brandPrimary,
+                                    trackHeight: 4,
+                                  ),
+                                  child: Slider(
+                                    value: _previewDurationMinutes.toDouble(),
+                                    min: 1,
+                                    max: 60,
+                                    divisions: 59,
+                                    onChanged: (v) {
+                                      HapticFeedback.selectionClick();
+                                      _durationController.text =
+                                          v.round().toString();
+                                    },
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 68,
+                                child: _buildNumberField(
+                                  fieldKey: ProfileEditorSheet.durationFieldKey,
+                                  controller: _durationController,
+                                  colors: colors,
+                                  hint: '10',
+                                  action: TextInputAction.done,
+                                  onSubmitted: (_) => _handleSave(),
+                                  validator: (value) => _hasTargetDuration
+                                      ? _validatePositiveInt(
+                                          value,
+                                          maxAllowed: 240,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!lockedActive) ...[
+                    const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -529,7 +706,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                       decoration: BoxDecoration(
                         color: colors.surfaceLevel2,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.inputBorder),
                       ),
                       child: Row(
                         children: [
@@ -554,39 +730,26 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                         ],
                       ),
                     ),
+                  ],
                   const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 50,
-                          child: OutlinedButton(
-                            onPressed: _isSaving
-                                ? null
-                                : () => Navigator.of(context).pop(),
-                            child: const Text('Cancel'),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: SizedBox(
-                          height: 50,
-                          child: ElevatedButton(
-                            key: ProfileEditorSheet.submitButtonKey,
-                            onPressed: _isSaving
-                                ? null
-                                : () => _handleSave(existingProfiles),
-                            child: Text(
-                              widget.isEditing
-                                  ? 'Save Changes'
-                                  : 'Create Profile',
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton(
+                      key: ProfileEditorSheet.submitButtonKey,
+                      onPressed: _isSaving ? null : _handleSave,
+                      child: const Text('Save Profile'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: OutlinedButton(
+                      onPressed:
+                          _isSaving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
                   ),
                 ],
               ),
@@ -619,11 +782,81 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
       ),
       cursorColor: colors.brandPrimary,
       decoration: InputDecoration(
-        fillColor: colors.surfaceLevel2,
+        fillColor: colors.surfaceLevel1,
         hintText: hint,
       ),
       validator: validator,
       onFieldSubmitted: onSubmitted,
+    );
+  }
+}
+
+class _CadenceSliderRow extends StatelessWidget {
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final Color accentColor;
+  final ValueChanged<double> onChanged;
+
+  const _CadenceSliderRow({
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.accentColor,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Row(
+      children: [
+        SizedBox(
+          width: 70,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: colors.textSecondary,
+            ),
+          ),
+        ),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: accentColor,
+              inactiveTrackColor: colors.surfaceLevel1,
+              thumbColor: accentColor,
+              overlayColor: accentColor.withValues(alpha: 0.14),
+              trackHeight: 4,
+            ),
+            child: Slider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: (max - min).round(),
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 34,
+          child: Text(
+            '${value.round()}',
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: colors.textHeading,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -647,7 +880,7 @@ class _EditorLabeledField extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 12.5,
             fontWeight: FontWeight.w600,
             color: colors.textLabel,
           ),
