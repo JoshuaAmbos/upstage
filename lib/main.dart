@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/providers/app_preferences_provider.dart';
+import 'core/services/auto_sync_service.dart';
 import 'core/theme/app_theme.dart';
 import 'screens/splash_screen.dart';
 
@@ -45,6 +46,7 @@ class _UpstageMaterialApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(autoSyncServiceProvider);
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp(

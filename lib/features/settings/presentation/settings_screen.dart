@@ -6,6 +6,7 @@ import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../core/services/sync_service.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/supabase_auth_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   static const Key darkStageHudSwitchKey = Key('settings_dark_stage_hud_switch');
@@ -94,150 +95,8 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
     );
   }
 
-  Future<void> _showAuthDialog({required bool isLinking}) async {
-    final emailController = TextEditingController();
-    final passwordController = TextEditingController();
-    String? errorText;
-    bool isSubmitting = false;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Future<void> submit() async {
-              final email = emailController.text.trim();
-              final password = passwordController.text;
-              if (email.isEmpty || !email.contains('@')) {
-                setDialogState(() => errorText = 'Enter a valid email address.');
-                return;
-              }
-              if (password.length < 6) {
-                setDialogState(
-                  () => errorText = 'Password must be at least 6 characters.',
-                );
-                return;
-              }
-
-              setDialogState(() {
-                isSubmitting = true;
-                errorText = null;
-              });
-
-              try {
-                final auth = ref.read(authControllerProvider);
-                if (isLinking) {
-                  await auth.linkEmailAndPassword(
-                    email: email,
-                    password: password,
-                  );
-                } else {
-                  await auth.signInWithEmailAndPassword(
-                    email: email,
-                    password: password,
-                  );
-                  await ref.read(syncServiceProvider).syncAll();
-                }
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(this.context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        isLinking
-                            ? 'Account linked. Check your email if confirmation is enabled.'
-                            : 'Signed in as $email.',
-                      ),
-                    ),
-                  );
-                }
-              } on AuthException catch (e) {
-                setDialogState(() {
-                  errorText = e.message;
-                  isSubmitting = false;
-                });
-              } catch (_) {
-                setDialogState(() {
-                  errorText = 'Unable to reach Supabase right now.';
-                  isSubmitting = false;
-                });
-              }
-            }
-
-            return AlertDialog(
-              title: Text(isLinking ? 'Link Email & Password' : 'Sign In'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!isLinking) ...[
-                    Text(
-                      'Signing in to an existing account will replace local guest data on this device.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: context.colors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextField(
-                    controller: emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      hintText: 'you@example.com',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: true,
-                    autofillHints: const [AutofillHints.password],
-                    decoration: const InputDecoration(
-                      labelText: 'Password',
-                      hintText: 'At least 6 characters',
-                    ),
-                    onSubmitted: (_) => isSubmitting ? null : submit(),
-                  ),
-                  if (errorText != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      errorText!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: isSubmitting ? null : submit,
-                  child: isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(isLinking ? 'Link Account' : 'Sign In'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    emailController.dispose();
-    passwordController.dispose();
+  Future<void> _showAuthDialog({required bool isLinking}) {
+    return showSupabaseAuthDialog(context, ref, isLinking: isLinking);
   }
 
   Future<void> _signOut() async {
@@ -704,16 +563,17 @@ class _AccountBackupCard extends StatelessWidget {
       badgeColor = AppColors.paceTargetGreen;
     }
 
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: colors.surfaceLevel1,
+    return Material(
+      color: colors.surfaceLevel1,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.inputBorder),
+        side: BorderSide(color: colors.inputBorder),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          children: [
           ListTile(
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
@@ -834,6 +694,7 @@ class _AccountBackupCard extends StatelessWidget {
             ),
           ],
         ],
+        ),
       ),
     );
   }

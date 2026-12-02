@@ -9,6 +9,7 @@ class AppPrefsKeys {
   static const String darkStageHudMode = 'upstage_dark_stage_hud_mode';
   static const String onboardingCompleted = 'upstage_onboarding_completed';
   static const String activeProfileId = 'upstage_active_profile_id';
+  static const String prefsSyncPending = 'upstage_prefs_sync_pending';
 }
 
 class AppPrefsCache {
@@ -17,6 +18,7 @@ class AppPrefsCache {
   static bool darkStageHudMode = false;
   static bool onboardingCompleted = false;
   static String? activeProfileId;
+  static bool prefsSyncPending = false;
 
   static Future<void> preload() async {
     try {
@@ -27,6 +29,8 @@ class AppPrefsCache {
           prefs.getBool(AppPrefsKeys.darkStageHudMode) ?? false;
       onboardingCompleted =
           prefs.getBool(AppPrefsKeys.onboardingCompleted) ?? false;
+      prefsSyncPending =
+          prefs.getBool(AppPrefsKeys.prefsSyncPending) ?? false;
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
       if (rawTheme != null) {
         themeMode = switch (rawTheme) {
@@ -44,6 +48,90 @@ class AppPrefsCache {
     darkStageHudMode = false;
     onboardingCompleted = false;
     activeProfileId = null;
+    prefsSyncPending = false;
+  }
+}
+
+class PrefsSyncStore {
+  const PrefsSyncStore._();
+
+  static Future<bool> isPending() async {
+    if (AppPrefsCache.prefsSyncPending) return true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pending = prefs.getBool(AppPrefsKeys.prefsSyncPending) ?? false;
+      AppPrefsCache.prefsSyncPending = pending;
+      return pending;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> setPending(bool pending) async {
+    AppPrefsCache.prefsSyncPending = pending;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, pending);
+    } catch (_) {}
+  }
+
+  static Future<Map<String, Object?>> snapshot() async {
+    String? speakerName = AppPrefsCache.speakerName;
+    String? activeProfileId = AppPrefsCache.activeProfileId;
+    bool darkStageHud = AppPrefsCache.darkStageHudMode;
+    String themeStr = switch (AppPrefsCache.themeMode) {
+      ThemeMode.dark => 'dark',
+      ThemeMode.light => 'light',
+      _ => 'system',
+    };
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      speakerName = prefs.getString(AppPrefsKeys.speakerName)?.trim() ?? speakerName;
+      activeProfileId = prefs.getString(AppPrefsKeys.activeProfileId) ?? activeProfileId;
+      darkStageHud = prefs.getBool(AppPrefsKeys.darkStageHudMode) ?? darkStageHud;
+      themeStr = prefs.getString(AppPrefsKeys.themeMode) ?? themeStr;
+    } catch (_) {}
+
+    return {
+      'speaker_name': (speakerName?.isNotEmpty ?? false) ? speakerName : null,
+      'theme_mode': themeStr,
+      'dark_stage_hud_mode': darkStageHud,
+      'active_profile_id': activeProfileId,
+    };
+  }
+
+  static Future<void> applyRemote({
+    String? speakerName,
+    String? themeMode,
+    bool? darkStageHudMode,
+    String? activeProfileId,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (speakerName != null && speakerName.trim().isNotEmpty) {
+        final trimmed = speakerName.trim();
+        AppPrefsCache.speakerName = trimmed;
+        await prefs.setString(AppPrefsKeys.speakerName, trimmed);
+      }
+      if (themeMode != null) {
+        AppPrefsCache.themeMode = switch (themeMode) {
+          'dark' => ThemeMode.dark,
+          'light' => ThemeMode.light,
+          _ => ThemeMode.system,
+        };
+        await prefs.setString(AppPrefsKeys.themeMode, themeMode);
+      }
+      if (darkStageHudMode != null) {
+        AppPrefsCache.darkStageHudMode = darkStageHudMode;
+        await prefs.setBool(AppPrefsKeys.darkStageHudMode, darkStageHudMode);
+      }
+      if (activeProfileId != null && activeProfileId.isNotEmpty) {
+        AppPrefsCache.activeProfileId = activeProfileId;
+        await prefs.setString(AppPrefsKeys.activeProfileId, activeProfileId);
+      }
+      await setPending(false);
+    } catch (_) {}
   }
 }
 
@@ -65,9 +153,11 @@ class ActiveProfileIdStore {
 
   static Future<void> write(String profileId) async {
     AppPrefsCache.activeProfileId = profileId;
+    AppPrefsCache.prefsSyncPending = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppPrefsKeys.activeProfileId, profileId);
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
     } catch (_) {}
   }
 }
@@ -120,6 +210,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
 
   Future<void> setThemeMode(ThemeMode mode) async {
     AppPrefsCache.themeMode = mode;
+    AppPrefsCache.prefsSyncPending = true;
     state = mode;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -129,6 +220,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
         ThemeMode.system => 'system',
       };
       await prefs.setString(AppPrefsKeys.themeMode, serialized);
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
     } catch (_) {}
   }
 }
@@ -159,10 +251,12 @@ class DarkStageHudModeNotifier extends Notifier<bool> {
 
   Future<void> setEnabled(bool enabled) async {
     AppPrefsCache.darkStageHudMode = enabled;
+    AppPrefsCache.prefsSyncPending = true;
     state = enabled;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(AppPrefsKeys.darkStageHudMode, enabled);
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
     } catch (_) {}
   }
 }
@@ -222,9 +316,11 @@ class SpeakerNameNotifier extends AsyncNotifier<String> {
     String trimmed, {
     required bool markCompleted,
   }) async {
+    AppPrefsCache.prefsSyncPending = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppPrefsKeys.speakerName, trimmed);
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
       if (markCompleted) {
         await prefs.setBool(AppPrefsKeys.onboardingCompleted, true);
       }

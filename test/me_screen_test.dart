@@ -89,7 +89,7 @@ void main() {
     expect(find.text('J'), findsOneWidget);
     expect(find.text('Joshua Ambos'), findsNWidgets(2));
     expect(find.text('Local Speaker Profile'), findsOneWidget);
-    expect(find.text('Coming Soon'), findsOneWidget);
+    expect(find.text('Local'), findsOneWidget);
     expect(find.text('Saved Profiles'), findsOneWidget);
     expect(find.text('Completed Runs'), findsOneWidget);
     expect(find.text('1'), findsNWidgets(2));
@@ -103,7 +103,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        'Account sign-in and cloud sync will be available in a future update.',
+        'Cloud backup is not configured. Run with --dart-define-from-file=.env.',
       ),
       findsOneWidget,
     );

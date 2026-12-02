@@ -8,6 +8,7 @@ import '../../features/sessions/domain/rehearsal_session.dart';
 import '../../features/sessions/domain/telemetry_point.dart';
 import '../../features/sessions/presentation/providers/session_providers.dart';
 import '../database/tables.dart';
+import '../providers/app_preferences_provider.dart';
 import 'auth_provider_bridge.dart';
 
 final syncServiceProvider = Provider<SyncService>((ref) {
@@ -72,12 +73,17 @@ class SyncService {
       await _pushDeletes(client, user.id);
       await _pushProfiles(client, user.id);
       await _pushSessions(client, user.id);
+      await _pushPreferences(client, user.id);
       await _pullRemote(client, user.id);
+      await _pullPreferences(client, user.id);
 
       _ref.invalidate(profilesListProvider);
       _ref.invalidate(activeProfileProvider);
       _ref.invalidate(activeProfileSessionsProvider);
       _ref.invalidate(profileSessionCountsProvider);
+      _ref.invalidate(themeModeProvider);
+      _ref.invalidate(darkStageHudModeProvider);
+      _ref.invalidate(speakerNameProvider);
       return true;
     } catch (e, st) {
       lastError = e.toString();
@@ -264,5 +270,39 @@ class SyncService {
       sessions: sessions,
       telemetryBySession: telemetryBySession,
     );
+  }
+
+  Future<void> _pushPreferences(SupabaseClient client, String userId) async {
+    if (!await PrefsSyncStore.isPending()) return;
+
+    final snapshot = await PrefsSyncStore.snapshot();
+    await client.from('user_preferences').upsert({
+      'user_id': userId,
+      ...snapshot,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await PrefsSyncStore.setPending(false);
+  }
+
+  Future<void> _pullPreferences(SupabaseClient client, String userId) async {
+    if (await PrefsSyncStore.isPending()) return;
+
+    final row = await client
+        .from('user_preferences')
+        .select()
+        .eq('user_id', userId)
+        .maybeSingle();
+    if (row == null) return;
+
+    final activeProfileId = row['active_profile_id'] as String?;
+    await PrefsSyncStore.applyRemote(
+      speakerName: row['speaker_name'] as String?,
+      themeMode: row['theme_mode'] as String?,
+      darkStageHudMode: row['dark_stage_hud_mode'] as bool?,
+      activeProfileId: activeProfileId,
+    );
+    if (activeProfileId != null && activeProfileId.isNotEmpty) {
+      await _ref.read(dbHelperProvider).setActiveProfile(activeProfileId);
+    }
   }
 }

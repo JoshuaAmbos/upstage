@@ -1,26 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/providers/app_preferences_provider.dart';
+import '../../../core/providers/auth_provider.dart';
+import '../../../core/services/sync_service.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/supabase_auth_dialog.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../../profiles/presentation/providers/profile_providers.dart';
 import '../../settings/presentation/settings_screen.dart';
-
-@immutable
-class AuthPlaceholderState {
-  final bool isSignedIn;
-  final String? displayEmail;
-
-  const AuthPlaceholderState({
-    this.isSignedIn = false,
-    this.displayEmail,
-  });
-}
-
-final authPlaceholderProvider = Provider<AuthPlaceholderState>((ref) {
-  return const AuthPlaceholderState();
-});
 
 class MeScreen extends StatelessWidget {
   static const Key settingsButtonKey = Key('me_settings_button');
@@ -74,9 +63,10 @@ class _MeScreenBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final speakerAsync = ref.watch(speakerNameProvider);
-    final authState = ref.watch(authPlaceholderProvider);
+    final supabaseClient = ref.watch(supabaseClientProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final isSyncing = ref.watch(isSyncingProvider);
     final profilesAsync = ref.watch(profilesListProvider);
     final countsAsync = ref.watch(profileSessionCountsProvider);
 
@@ -129,16 +119,20 @@ class _MeScreenBody extends ConsumerWidget {
                 context: context,
                 speakerName: resolvedName,
                 initial: initial,
-                subtitle: authState.isSignedIn && authState.displayEmail != null
-                    ? authState.displayEmail!
+                subtitle: currentUser != null &&
+                        !currentUser.isAnonymous &&
+                        (currentUser.email?.isNotEmpty ?? false)
+                    ? currentUser.email!
                     : 'Local Speaker Profile',
               ),
               const SizedBox(height: 16),
-              _buildAccountPlaceholderCard(
+              _buildAccountCard(
                 context: context,
+                ref: ref,
                 colors: colors,
-                isDark: isDark,
-                authState: authState,
+                isConfigured: supabaseClient != null,
+                user: currentUser,
+                isSyncing: isSyncing,
               ),
               const SizedBox(height: 14),
               _buildAccountDetailsCard(
@@ -235,100 +229,223 @@ class _MeScreenBody extends ConsumerWidget {
     );
   }
 
-  Widget _buildAccountPlaceholderCard({
+  Widget _buildAccountCard({
     required BuildContext context,
+    required WidgetRef ref,
     required UpstageColors colors,
-    required bool isDark,
-    required AuthPlaceholderState authState,
+    required bool isConfigured,
+    required User? user,
+    required bool isSyncing,
   }) {
-    final buttonBg = isDark
-        ? AppColors.darkButtonDisabledBg
-        : AppColors.lightButtonDisabledBg;
+    final String badgeLabel;
+    final Color badgeColor;
+    final String description;
+    final String primaryLabel;
+    final IconData primaryIcon;
+
+    if (!isConfigured) {
+      badgeLabel = 'Local';
+      badgeColor = colors.textMuted;
+      description =
+          'Cloud backup is not configured in this build. Launch with Supabase keys to enable sync.';
+      primaryLabel = 'Sign In / Create Account';
+      primaryIcon = Icons.cloud_off_outlined;
+    } else if (user == null) {
+      badgeLabel = 'Offline';
+      badgeColor = colors.textMuted;
+      description =
+          'Connect a guest backup session or sign in to back up your speech profiles and rehearsal logs.';
+      primaryLabel = 'Connect Guest Backup';
+      primaryIcon = Icons.cloud_done_outlined;
+    } else if (user.isAnonymous) {
+      badgeLabel = 'Guest';
+      badgeColor = AppColors.paceTargetGreen;
+      description =
+          'Guest backup is active. Link an email to keep your profiles and rehearsal logs across devices.';
+      primaryLabel = 'Link Email / Create Account';
+      primaryIcon = Icons.person_add_alt_1_outlined;
+    } else {
+      badgeLabel = 'Synced';
+      badgeColor = AppColors.paceTargetGreen;
+      description =
+          'Signed in as ${user.email ?? 'Linked Account'}. Your profiles and rehearsal logs sync to Supabase.';
+      primaryLabel = isSyncing ? 'Syncing...' : 'Sync Now';
+      primaryIcon = Icons.sync_rounded;
+    }
+
+    Future<void> handlePrimaryTap() async {
+      HapticFeedback.selectionClick();
+      if (!isConfigured) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Cloud backup is not configured. Run with --dart-define-from-file=.env.',
+            ),
+            duration: Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+
+      if (user == null) {
+        final connected =
+            await ref.read(authControllerProvider).ensureAnonymousSession();
+        if (connected) {
+          await ref.read(syncServiceProvider).syncAll();
+        }
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              connected
+                  ? 'Guest backup session connected.'
+                  : 'Could not connect right now. Try again when online.',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+
+      if (user.isAnonymous) {
+        await showSupabaseAuthDialog(context, ref, isLinking: true);
+        return;
+      }
+
+      final syncService = ref.read(syncServiceProvider);
+      final ok = await syncService.syncAll();
+      if (!context.mounted) return;
+      final detail = syncService.lastError;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Cloud sync completed.'
+                : 'Sync failed${detail != null ? ': $detail' : '. Check your connection and try again.'}',
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
 
     return Material(
       color: colors.surfaceLevel1,
       borderRadius: BorderRadius.circular(18),
       child: Padding(
         padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Upstage Account',
-                  style: TextStyle(
-                    fontSize: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Upstage Account',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textHeading,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: badgeColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              description,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: colors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton.icon(
+                key: MeScreen.signInPlaceholderButtonKey,
+                onPressed: isSyncing ? null : handlePrimaryTap,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: colors.brandPrimary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: Icon(primaryIcon, size: 18),
+                label: Text(
+                  primaryLabel,
+                  style: const TextStyle(
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
-                    color: colors.textHeading,
                   ),
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colors.surfaceLevel2,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  authState.isSignedIn ? 'Synced' : 'Coming Soon',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: colors.brandPrimary,
+            ),
+            if (isConfigured && (user == null || user.isAnonymous)) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () =>
+                      showSupabaseAuthDialog(context, ref, isLinking: false),
+                  child: Text(
+                    'Sign In to Existing Account',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: colors.brandPrimary,
+                    ),
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Sign in to back up your speech profiles, sync rehearsal logs across devices, and export cloud reports.',
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.4,
-              color: colors.textMuted,
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton.icon(
-              key: MeScreen.signInPlaceholderButtonKey,
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Account sign-in and cloud sync will be available in a future update.',
+            if (isConfigured && user != null && !user.isAnonymous) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () async {
+                    await ref.read(authControllerProvider).signOut();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Signed out.'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  child: Text(
+                    'Sign Out',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textMuted,
                     ),
-                    duration: Duration(seconds: 2),
                   ),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: buttonBg,
-                foregroundColor: colors.textSecondary,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
-              icon: const Icon(Icons.lock_outline_rounded, size: 18),
-              label: const Text(
-                'Sign In / Create Account',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+            ],
+          ],
+        ),
       ),
     );
   }

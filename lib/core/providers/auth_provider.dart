@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/profiles/presentation/providers/profile_providers.dart';
 import '../../features/sessions/presentation/providers/session_providers.dart';
+import 'app_preferences_provider.dart';
 
 /// Provides the initialized [SupabaseClient], or `null` when Supabase has not
 /// been initialized (e.g. in widget tests or when launched without env defines).
@@ -109,6 +110,7 @@ class AuthController {
 
   Future<void> _resetLocalUserData() async {
     await _ref.read(dbHelperProvider).clearLocalUserData();
+    await PrefsSyncStore.setPending(false);
     _ref.invalidate(profilesListProvider);
     _ref.invalidate(activeProfileProvider);
     _ref.invalidate(activeProfileSessionsProvider);
