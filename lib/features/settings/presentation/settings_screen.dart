@@ -21,51 +21,19 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-class _SettingsScreenBody extends ConsumerStatefulWidget {
+class _SettingsScreenBody extends ConsumerWidget {
   const _SettingsScreenBody();
 
-  @override
-  ConsumerState<_SettingsScreenBody> createState() =>
-      _SettingsScreenBodyState();
-}
-
-class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
-  late final TextEditingController _nameController;
-  bool _nameInitialized = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController();
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _saveName() async {
-    final trimmed = _nameController.text.trim();
-    if (trimmed.isEmpty) return;
-    FocusScope.of(context).unfocus();
-    await ref.read(speakerNameProvider.notifier).setSpeakerName(trimmed);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Speaker name updated.'),
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
-  Future<void> _connectAnonymousBackup() async {
+  Future<void> _connectAnonymousBackup(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
     final connected =
         await ref.read(authControllerProvider).ensureAnonymousSession();
     if (connected) {
       await ref.read(syncServiceProvider).syncAll();
     }
-    if (!mounted) return;
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -78,10 +46,10 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
     );
   }
 
-  Future<void> _syncNow() async {
+  Future<void> _syncNow(BuildContext context, WidgetRef ref) async {
     final syncService = ref.read(syncServiceProvider);
     final ok = await syncService.syncAll();
-    if (!mounted) return;
+    if (!context.mounted) return;
     final detail = syncService.lastError;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -95,13 +63,9 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
     );
   }
 
-  Future<void> _showAuthDialog({required bool isLinking}) {
-    return showSupabaseAuthDialog(context, ref, isLinking: isLinking);
-  }
-
-  Future<void> _signOut() async {
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     await ref.read(authControllerProvider).signOut();
-    if (!mounted) return;
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Signed out.'),
@@ -110,20 +74,105 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
     );
   }
 
+  void _showLegalStatement(BuildContext context) {
+    final colors = context.colors;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: colors.surfaceLevel1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Text(
+            'Privacy & Legal Statement',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: colors.textHeading,
+            ),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'On-Device Speech Processing',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textHeading,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Upstage processes microphone audio locally on your device for live pacing and transcription. Raw audio recordings are never uploaded or stored in the cloud.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Cloud Backup & Sync',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textHeading,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'When cloud backup is enabled, your speech profiles, rehearsal summaries, pacing telemetry, and app preferences are stored securely via Supabase under your account.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Terms & Warranty',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textHeading,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Upstage is provided "as is" without warranty of any kind. You retain ownership of all rehearsal data and may sign out or delete profiles and sessions at any time.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final currentTheme = ref.watch(themeModeProvider);
     final darkStageHud = ref.watch(darkStageHudModeProvider);
-    final speakerAsync = ref.watch(speakerNameProvider);
     final supabaseClient = ref.watch(supabaseClientProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isSyncing = ref.watch(isSyncingProvider);
-
-    if (!_nameInitialized && speakerAsync.hasValue) {
-      _nameInitialized = true;
-      _nameController.text = speakerAsync.value ?? '';
-    }
+    final scheduledAutoSync = ref.watch(scheduledAutoSyncProvider);
 
     return Scaffold(
       backgroundColor: colors.surfaceLevel0,
@@ -151,357 +200,197 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'APPEARANCE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                  color: colors.brandPrimary,
-                ),
-              ),
+              const _SettingsSectionLabel('APPEARANCE'),
               const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colors.surfaceLevel1,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.inputBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'App & Rehearsal HUD Theme',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textHeading,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Both Home and the Live Rehearsal HUD adapt to your chosen mode.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
+              _SettingsSectionCard(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _ThemeModeOption(
-                          label: 'System',
-                          icon: Icons.brightness_auto_rounded,
-                          isSelected: currentTheme == ThemeMode.system,
-                          onTap: () => ref
-                              .read(themeModeProvider.notifier)
-                              .setThemeMode(ThemeMode.system),
-                        ),
-                        const SizedBox(width: 8),
-                        _ThemeModeOption(
-                          label: 'Light',
-                          icon: Icons.light_mode_rounded,
-                          isSelected: currentTheme == ThemeMode.light,
-                          onTap: () => ref
-                              .read(themeModeProvider.notifier)
-                              .setThemeMode(ThemeMode.light),
-                        ),
-                        const SizedBox(width: 8),
-                        _ThemeModeOption(
-                          label: 'Dark',
-                          icon: Icons.dark_mode_rounded,
-                          isSelected: currentTheme == ThemeMode.dark,
-                          onTap: () => ref
-                              .read(themeModeProvider.notifier)
-                              .setThemeMode(ThemeMode.dark),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Material(
-                      color: Colors.transparent,
-                      child: SwitchListTile.adaptive(
-                        key: SettingsScreen.darkStageHudSwitchKey,
-                        contentPadding: EdgeInsets.zero,
-                        value: darkStageHud,
-                        activeTrackColor: colors.brandPrimary,
-                        title: Text(
-                          'Dark Stage HUD Mode',
+                        Text(
+                          'Theme',
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w600,
                             color: colors.textHeading,
                           ),
                         ),
-                        subtitle: Text(
-                          'Force low-glare OLED dark theme during Live Sessions only',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: colors.textMuted,
-                          ),
-                        ),
-                        onChanged: (enabled) {
-                          HapticFeedback.selectionClick();
-                          ref
-                              .read(darkStageHudModeProvider.notifier)
-                              .setEnabled(enabled);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'SPEAKER PROFILE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                  color: colors.brandPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colors.surfaceLevel1,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.inputBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Display Name',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textLabel,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: colors.surfaceLevel2,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: colors.inputBorder),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            _ThemeModeOption(
+                              label: 'System',
+                              icon: Icons.brightness_auto_rounded,
+                              isSelected: currentTheme == ThemeMode.system,
+                              onTap: () => ref
+                                  .read(themeModeProvider.notifier)
+                                  .setThemeMode(ThemeMode.system),
                             ),
-                            child: TextField(
-                              controller: _nameController,
-                              textCapitalization: TextCapitalization.words,
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: colors.textPrimary,
-                              ),
-                              decoration: const InputDecoration(
-                                filled: false,
-                                hintText: 'Enter your name',
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                              ),
-                              onSubmitted: (_) => _saveName(),
+                            const SizedBox(width: 8),
+                            _ThemeModeOption(
+                              label: 'Light',
+                              icon: Icons.light_mode_rounded,
+                              isSelected: currentTheme == ThemeMode.light,
+                              onTap: () => ref
+                                  .read(themeModeProvider.notifier)
+                                  .setThemeMode(ThemeMode.light),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          height: 46,
-                          child: ElevatedButton(
-                            onPressed: _saveName,
-                            child: const Text('Save'),
-                          ),
+                            const SizedBox(width: 8),
+                            _ThemeModeOption(
+                              label: 'Dark',
+                              icon: Icons.dark_mode_rounded,
+                              isSelected: currentTheme == ThemeMode.dark,
+                              onTap: () => ref
+                                  .read(themeModeProvider.notifier)
+                                  .setThemeMode(ThemeMode.dark),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'OFFLINE TELEMETRY ENGINE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                  color: colors.brandPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colors.surfaceLevel1,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.inputBorder),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colors.brandPrimary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.graphic_eq_rounded,
-                        color: colors.brandPrimary,
-                        size: 20,
+                  ),
+                  const _SettingsCardDivider(),
+                  SwitchListTile.adaptive(
+                    key: SettingsScreen.darkStageHudSwitchKey,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    value: darkStageHud,
+                    activeTrackColor: colors.brandPrimary,
+                    title: Text(
+                      'Dark Stage HUD Mode',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textHeading,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Sherpa-ONNX Zipformer (Streaming)',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textHeading,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '16 kHz PCM • Sub-250ms RAM stream • 7s window',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: colors.textMuted,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Material(
-                color: colors.surfaceLevel1,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 2,
-                      ),
-                      title: Text(
-                        'Microphone Calibration',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.textHeading,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '16 kHz PCM • Sub-250ms stream',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: colors.textMuted,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.paceTargetGreen
-                              .withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          'Ready',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.paceTargetGreen,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Container(height: 1, color: colors.surfaceLevel0),
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 2,
-                      ),
-                      title: Text(
-                        'Local Offline Storage',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.textHeading,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'All speech data is stored privately on this device',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: colors.textMuted,
-                        ),
-                      ),
-                      trailing: Icon(
-                        Icons.verified_user_outlined,
-                        size: 18,
+                    subtitle: Text(
+                      'Low-glare OLED dark theme for Live Sessions',
+                      style: TextStyle(
+                        fontSize: 12.5,
                         color: colors.textMuted,
                       ),
                     ),
-                  ],
-                ),
+                    onChanged: (enabled) {
+                      HapticFeedback.selectionClick();
+                      ref
+                          .read(darkStageHudModeProvider.notifier)
+                          .setEnabled(enabled);
+                    },
+                  ),
+                ],
               ),
               const SizedBox(height: 24),
-              Text(
-                'ACCOUNT & BACKUP',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                  color: colors.brandPrimary,
-                ),
-              ),
+              const _SettingsSectionLabel('ACCOUNT & BACKUP'),
               const SizedBox(height: 10),
               _AccountBackupCard(
                 isConfigured: supabaseClient != null,
                 user: currentUser,
                 isSyncing: isSyncing,
-                onConnectGuest: _connectAnonymousBackup,
-                onSyncNow: _syncNow,
-                onLinkEmail: () => _showAuthDialog(isLinking: true),
-                onSignIn: () => _showAuthDialog(isLinking: false),
-                onSignOut: _signOut,
+                scheduledAutoSync: scheduledAutoSync,
+                onToggleScheduledSync: (enabled) => ref
+                    .read(scheduledAutoSyncProvider.notifier)
+                    .setEnabled(enabled),
+                onConnectGuest: () => _connectAnonymousBackup(context, ref),
+                onSyncNow: () => _syncNow(context, ref),
+                onLinkEmail: () =>
+                    showSupabaseAuthDialog(context, ref, isLinking: true),
+                onSignIn: () =>
+                    showSupabaseAuthDialog(context, ref, isLinking: false),
+                onSignOut: () => _signOut(context, ref),
               ),
-              const SizedBox(height: 20),
-              Center(
-                child: Text(
-                  'Upstage • v1.0.0',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textMuted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(height: 24),
+              const _SettingsSectionLabel('ABOUT'),
+              const SizedBox(height: 10),
+              _SettingsSectionCard(
+                children: [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 2,
+                    ),
+                    leading: Icon(
+                      Icons.gavel_outlined,
+                      size: 20,
+                      color: colors.textHeading,
+                    ),
+                    title: Text(
+                      'Privacy & Legal Statement',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textHeading,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.textMuted,
+                    ),
+                    onTap: () => _showLegalStatement(context),
                   ),
-                ),
+                  const _SettingsCardDivider(),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 2,
+                    ),
+                    leading: Icon(
+                      Icons.description_outlined,
+                      size: 20,
+                      color: colors.textHeading,
+                    ),
+                    title: Text(
+                      'Open-Source Licenses',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textHeading,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.textMuted,
+                    ),
+                    onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: 'Upstage',
+                      applicationVersion: '1.0.0',
+                    ),
+                  ),
+                  const _SettingsCardDivider(),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 2,
+                    ),
+                    leading: Icon(
+                      Icons.info_outline_rounded,
+                      size: 20,
+                      color: colors.textHeading,
+                    ),
+                    title: Text(
+                      'Version',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textHeading,
+                      ),
+                    ),
+                    trailing: Text(
+                      '1.0.0',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: colors.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -511,10 +400,70 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
   }
 }
 
+class _SettingsSectionLabel extends StatelessWidget {
+  final String text;
+
+  const _SettingsSectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.0,
+        color: context.colors.brandPrimary,
+      ),
+    );
+  }
+}
+
+class _SettingsSectionCard extends StatelessWidget {
+  final List<Widget> children;
+
+  const _SettingsSectionCard({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: colors.surfaceLevel1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.inputBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsCardDivider extends StatelessWidget {
+  const _SettingsCardDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Divider(
+      height: 1,
+      thickness: 1,
+      color: context.colors.inputBorder.withValues(alpha: 0.45),
+    );
+  }
+}
+
 class _AccountBackupCard extends StatelessWidget {
   final bool isConfigured;
   final User? user;
   final bool isSyncing;
+  final bool scheduledAutoSync;
+  final ValueChanged<bool> onToggleScheduledSync;
   final VoidCallback onConnectGuest;
   final VoidCallback onSyncNow;
   final VoidCallback onLinkEmail;
@@ -525,6 +474,8 @@ class _AccountBackupCard extends StatelessWidget {
     required this.isConfigured,
     required this.user,
     required this.isSyncing,
+    required this.scheduledAutoSync,
+    required this.onToggleScheduledSync,
     required this.onConnectGuest,
     required this.onSyncNow,
     required this.onLinkEmail,
@@ -537,7 +488,7 @@ class _AccountBackupCard extends StatelessWidget {
     final colors = context.colors;
 
     final String title;
-    final String subtitle;
+    final String? subtitle;
     final String badgeLabel;
     final Color badgeColor;
 
@@ -548,39 +499,143 @@ class _AccountBackupCard extends StatelessWidget {
       badgeColor = colors.textMuted;
     } else if (user == null) {
       title = 'Local Only (Offline)';
-      subtitle = 'Connect a guest session for zero-friction backup';
+      subtitle = null;
       badgeLabel = 'Offline';
       badgeColor = colors.textMuted;
     } else if (user!.isAnonymous) {
       title = 'Guest Backup Active';
-      subtitle = 'Link an email to keep your data across devices';
+      subtitle = 'Link an email to sync across devices';
       badgeLabel = 'Guest';
       badgeColor = AppColors.paceTargetGreen;
     } else {
       title = user!.email ?? 'Linked Account';
-      subtitle = 'Account linked and ready for cloud sync';
+      subtitle = null;
       badgeLabel = 'Linked';
       badgeColor = AppColors.paceTargetGreen;
     }
 
-    return Material(
-      color: colors.surfaceLevel1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.inputBorder),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: double.infinity,
-        child: Column(
-          children: [
+    return _SettingsSectionCard(
+      children: [
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 2,
+          ),
+          title: Text(
+            title,
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+              color: colors.textHeading,
+            ),
+          ),
+          subtitle: subtitle != null
+              ? Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colors.textMuted,
+                  ),
+                )
+              : null,
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              badgeLabel,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: badgeColor,
+              ),
+            ),
+          ),
+        ),
+        if (isConfigured && user == null) ...[
+          const _SettingsCardDivider(),
           ListTile(
+            onTap: onConnectGuest,
+            leading: Icon(Icons.cloud_done_outlined, color: colors.brandPrimary),
+            title: Text(
+              'Connect Guest Backup',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: colors.brandPrimary,
+              ),
+            ),
+          ),
+        ],
+        if (isConfigured && user != null) ...[
+          const _SettingsCardDivider(),
+          ListTile(
+            onTap: isSyncing ? null : onSyncNow,
+            leading: isSyncing
+                ? SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.brandPrimary,
+                    ),
+                  )
+                : Icon(Icons.sync_rounded, color: colors.brandPrimary),
+            title: Text(
+              isSyncing ? 'Syncing...' : 'Sync Now',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: colors.brandPrimary,
+              ),
+            ),
+          ),
+        ],
+        if (isConfigured && user != null && user!.isAnonymous) ...[
+          const _SettingsCardDivider(),
+          ListTile(
+            onTap: onLinkEmail,
+            leading: Icon(
+              Icons.person_add_alt_1_outlined,
+              color: colors.brandPrimary,
+            ),
+            title: Text(
+              'Link Email & Password',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: colors.brandPrimary,
+              ),
+            ),
+          ),
+          const _SettingsCardDivider(),
+          ListTile(
+            onTap: onSignIn,
+            leading: Icon(Icons.login_rounded, color: colors.textHeading),
+            title: Text(
+              'Sign In to Existing Account',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: colors.textHeading,
+              ),
+            ),
+          ),
+        ],
+        if (isConfigured && user != null && !user!.isAnonymous) ...[
+          const _SettingsCardDivider(),
+          SwitchListTile.adaptive(
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
               vertical: 2,
             ),
+            value: scheduledAutoSync,
+            onChanged: onToggleScheduledSync,
+            activeTrackColor: colors.brandPrimary,
             title: Text(
-              title,
+              'Scheduled Auto-Sync',
               style: TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w600,
@@ -588,114 +643,28 @@ class _AccountBackupCard extends StatelessWidget {
               ),
             ),
             subtitle: Text(
-              subtitle,
+              'Every 5 min and on app resume when online',
               style: TextStyle(
                 fontSize: 12.5,
                 color: colors.textMuted,
               ),
             ),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: badgeColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                badgeLabel,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: badgeColor,
-                ),
+          ),
+          const _SettingsCardDivider(),
+          ListTile(
+            onTap: onSignOut,
+            leading: Icon(Icons.logout_rounded, color: colors.textMuted),
+            title: Text(
+              'Sign Out',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: colors.textHeading,
               ),
             ),
           ),
-          if (isConfigured && user == null) ...[
-            Container(height: 1, color: colors.surfaceLevel0),
-            ListTile(
-              onTap: onConnectGuest,
-              leading: Icon(Icons.cloud_done_outlined, color: colors.brandPrimary),
-              title: Text(
-                'Connect Guest Backup',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.brandPrimary,
-                ),
-              ),
-            ),
-          ],
-          if (isConfigured && user != null) ...[
-            Container(height: 1, color: colors.surfaceLevel0),
-            ListTile(
-              onTap: isSyncing ? null : onSyncNow,
-              leading: isSyncing
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.brandPrimary,
-                      ),
-                    )
-                  : Icon(Icons.sync_rounded, color: colors.brandPrimary),
-              title: Text(
-                isSyncing ? 'Syncing...' : 'Sync Now',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.brandPrimary,
-                ),
-              ),
-            ),
-          ],
-          if (isConfigured && user != null && user!.isAnonymous) ...[
-            Container(height: 1, color: colors.surfaceLevel0),
-            ListTile(
-              onTap: onLinkEmail,
-              leading: Icon(Icons.person_add_alt_1_outlined,
-                  color: colors.brandPrimary),
-              title: Text(
-                'Link Email & Password',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.brandPrimary,
-                ),
-              ),
-            ),
-            Container(height: 1, color: colors.surfaceLevel0),
-            ListTile(
-              onTap: onSignIn,
-              leading: Icon(Icons.login_rounded, color: colors.textHeading),
-              title: Text(
-                'Sign In to Existing Account',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textHeading,
-                ),
-              ),
-            ),
-          ],
-          if (isConfigured && user != null && !user!.isAnonymous) ...[
-            Container(height: 1, color: colors.surfaceLevel0),
-            ListTile(
-              onTap: onSignOut,
-              leading: Icon(Icons.logout_rounded, color: colors.textMuted),
-              title: Text(
-                'Sign Out',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textHeading,
-                ),
-              ),
-            ),
-          ],
         ],
-        ),
-      ),
+      ],
     );
   }
 }

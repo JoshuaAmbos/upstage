@@ -254,14 +254,38 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 activeProfile: activeProfile,
               ),
               const SizedBox(height: 20),
-              Text(
-                'Saved Profiles',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.3,
-                  color: colors.textHeading,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'Saved Profiles',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: -0.3,
+                      color: colors.textHeading,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.brandPrimary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${profiles.length}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: colors.brandPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               if (profilesAsync.isLoading && profiles.isEmpty)

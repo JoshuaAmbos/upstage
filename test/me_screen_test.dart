@@ -123,9 +123,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
     expect(find.text('Dark Stage HUD Mode'), findsOneWidget);
-    expect(find.text('Microphone Calibration'), findsOneWidget);
-    expect(find.text('Local Offline Storage'), findsOneWidget);
-    expect(find.text('Upstage • v1.0.0'), findsOneWidget);
+    expect(find.text('Privacy & Legal Statement'), findsOneWidget);
+    expect(find.text('Open-Source Licenses'), findsOneWidget);
+    expect(find.text('1.0.0'), findsOneWidget);
+    expect(find.text('Microphone Calibration'), findsNothing);
+    expect(find.text('Local Offline Storage'), findsNothing);
 
     await tester.tap(find.byKey(SettingsScreen.darkStageHudSwitchKey));
     await tester.pumpAndSettle();

@@ -96,23 +96,47 @@ class _MeScreenBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Me',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.4,
-                  color: colors.textHeading,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Speaker profile and account details',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: colors.textMuted,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Me',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: -0.4,
+                        color: colors.textHeading,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Material(
+                      color: colors.surfaceLevel1,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        key: MeScreen.settingsButtonKey,
+                        tooltip: 'Settings',
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Icons.settings_rounded,
+                          size: 20,
+                          color: colors.textPrimary,
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SettingsScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
               _buildIdentityBanner(
@@ -206,23 +230,6 @@ class _MeScreenBody extends ConsumerWidget {
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            key: MeScreen.settingsButtonKey,
-            tooltip: 'App Settings',
-            icon: const Icon(
-              Icons.settings_rounded,
-              size: 22,
-              color: Colors.white,
-            ),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const SettingsScreen(),
-                ),
-              );
-            },
           ),
         ],
       ),

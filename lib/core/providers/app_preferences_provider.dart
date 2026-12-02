@@ -10,6 +10,7 @@ class AppPrefsKeys {
   static const String onboardingCompleted = 'upstage_onboarding_completed';
   static const String activeProfileId = 'upstage_active_profile_id';
   static const String prefsSyncPending = 'upstage_prefs_sync_pending';
+  static const String scheduledAutoSync = 'upstage_scheduled_auto_sync';
 }
 
 class AppPrefsCache {
@@ -19,6 +20,7 @@ class AppPrefsCache {
   static bool onboardingCompleted = false;
   static String? activeProfileId;
   static bool prefsSyncPending = false;
+  static bool scheduledAutoSync = true;
 
   static Future<void> preload() async {
     try {
@@ -31,6 +33,8 @@ class AppPrefsCache {
           prefs.getBool(AppPrefsKeys.onboardingCompleted) ?? false;
       prefsSyncPending =
           prefs.getBool(AppPrefsKeys.prefsSyncPending) ?? false;
+      scheduledAutoSync =
+          prefs.getBool(AppPrefsKeys.scheduledAutoSync) ?? true;
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
       if (rawTheme != null) {
         themeMode = switch (rawTheme) {
@@ -49,6 +53,7 @@ class AppPrefsCache {
     onboardingCompleted = false;
     activeProfileId = null;
     prefsSyncPending = false;
+    scheduledAutoSync = true;
   }
 }
 
@@ -257,6 +262,40 @@ class DarkStageHudModeNotifier extends Notifier<bool> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(AppPrefsKeys.darkStageHudMode, enabled);
       await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
+    } catch (_) {}
+  }
+}
+
+final scheduledAutoSyncProvider =
+    NotifierProvider<ScheduledAutoSyncNotifier, bool>(
+  ScheduledAutoSyncNotifier.new,
+);
+
+class ScheduledAutoSyncNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    _loadPersisted();
+    return AppPrefsCache.scheduledAutoSync;
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(AppPrefsKeys.scheduledAutoSync);
+      if (saved == null) return;
+      AppPrefsCache.scheduledAutoSync = saved;
+      if (state != saved) {
+        state = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    AppPrefsCache.scheduledAutoSync = enabled;
+    state = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppPrefsKeys.scheduledAutoSync, enabled);
     } catch (_) {}
   }
 }

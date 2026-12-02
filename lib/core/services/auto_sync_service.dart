@@ -39,6 +39,13 @@ class AutoSyncService {
       }
     });
 
+    _ref.listen(scheduledAutoSyncProvider, (_, next) {
+      _configureForUser();
+      if (next) {
+        unawaited(syncIfLinkedAndOnline());
+      }
+    });
+
     _ref.listen(themeModeProvider, (_, _) => _schedulePrefsSync());
     _ref.listen(darkStageHudModeProvider, (_, _) => _schedulePrefsSync());
     _ref.listen(speakerNameProvider, (_, _) => _schedulePrefsSync());
@@ -47,7 +54,8 @@ class AutoSyncService {
   bool get _isLinkedAndConfigured {
     final client = _ref.read(supabaseClientProvider);
     final user = _ref.read(currentUserProvider);
-    return client != null && user != null && !user.isAnonymous;
+    final enabled = _ref.read(scheduledAutoSyncProvider);
+    return enabled && client != null && user != null && !user.isAnonymous;
   }
 
   void _configureForUser() {
