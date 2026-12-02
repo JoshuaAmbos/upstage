@@ -1,12 +1,27 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/providers/app_preferences_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'screens/splash_screen.dart';
 
+const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const String _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppPrefsCache.preload();
+  if (_supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty) {
+    await Supabase.initialize(
+      url: _supabaseUrl,
+      publishableKey: _supabaseAnonKey,
+    );
+  } else if (kDebugMode) {
+    debugPrint(
+      'Supabase not initialized: pass --dart-define-from-file=.env to enable cloud sync.',
+    );
+  }
   runApp(
     const ProviderScope(
       child: UpstageApp(),

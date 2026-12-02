@@ -1,10 +1,11 @@
 class DbTables {
   static const String databaseName = 'upstage_rehearsal.db';
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
 
   static const String speechProfiles = 'speech_profiles';
   static const String rehearsalSessions = 'rehearsal_sessions';
   static const String telemetryPoints = 'telemetry_points';
+  static const String pendingDeletes = 'pending_deletes';
 
   static const String createSpeechProfiles = '''
     CREATE TABLE $speechProfiles (
@@ -15,7 +16,9 @@ class DbTables {
       rush_threshold INTEGER NOT NULL,
       target_duration_seconds INTEGER NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      sync_status TEXT NOT NULL DEFAULT 'pending'
     )
   ''';
 
@@ -29,7 +32,9 @@ class DbTables {
       average_wpm REAL NOT NULL,
       pause_count INTEGER NOT NULL,
       pace_consistency_score REAL NOT NULL,
-      reflection_notes TEXT
+      reflection_notes TEXT,
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      sync_status TEXT NOT NULL DEFAULT 'pending'
     )
   ''';
 
@@ -40,6 +45,15 @@ class DbTables {
       second_offset INTEGER NOT NULL,
       instant_wpm REAL NOT NULL,
       is_pause_event INTEGER NOT NULL DEFAULT 0
+    )
+  ''';
+
+  static const String createPendingDeletes = '''
+    CREATE TABLE $pendingDeletes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      table_name TEXT NOT NULL,
+      record_id TEXT NOT NULL,
+      deleted_at INTEGER NOT NULL
     )
   ''';
 

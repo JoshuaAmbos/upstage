@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/app_assets.dart';
 import '../core/database/db_helper.dart';
 import '../core/providers/app_preferences_provider.dart';
+import '../core/providers/auth_provider.dart';
+import '../core/services/sync_service.dart';
 import '../core/theme/hud_colors.dart';
 import '../features/home/presentation/main_shell.dart';
 import 'onboarding/get_started_screen.dart';
@@ -105,6 +109,21 @@ class _SplashScreenState extends State<SplashScreen>
     DbHelper.instance.getActiveProfile().catchError((Object _) {
       return DbHelper.instance.getActiveProfile();
     });
+
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      unawaited(
+        container.read(authControllerProvider).ensureAnonymousSession().then<void>(
+          (ok) async {
+            if (ok) {
+              await container.read(syncServiceProvider).syncAll();
+            }
+          },
+        ),
+      );
+    } catch (_) {
+      // Allow isolated widget tests without ProviderScope.
+    }
 
     final bool onboardingDone = AppPrefsCache.onboardingCompleted;
     final String savedName = (AppPrefsCache.speakerName?.isNotEmpty ?? false)

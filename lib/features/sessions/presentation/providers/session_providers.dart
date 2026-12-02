@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/services/sync_service.dart';
 import '../../../profiles/presentation/providers/profile_providers.dart';
 import '../../domain/rehearsal_session.dart';
 import '../../domain/telemetry_point.dart';
@@ -30,6 +31,7 @@ class SessionRepository {
     );
     _ref.invalidate(activeProfileSessionsProvider);
     _ref.invalidate(profileSessionCountsProvider);
+    _ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<void> deleteSession(String sessionId) async {
@@ -37,6 +39,7 @@ class SessionRepository {
     await db.deleteSession(sessionId);
     _ref.invalidate(activeProfileSessionsProvider);
     _ref.invalidate(profileSessionCountsProvider);
+    _ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<List<TelemetryPoint>> getTelemetry(String sessionId) {

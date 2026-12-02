@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/database/db_helper.dart';
 import '../../../../core/models/target_profile.dart';
 import '../../../../core/providers/app_preferences_provider.dart';
+import '../../../../core/services/sync_service.dart';
 import '../../domain/speech_profile.dart';
 
 final dbHelperProvider = Provider<DbHelper>((ref) {
@@ -41,6 +42,7 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
     await ActiveProfileIdStore.write(updated.id);
     state = AsyncData(updated);
     ref.invalidate(profilesListProvider);
+    ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<SpeechProfile> saveOnboardingProfile(TargetProfile target) async {
@@ -50,6 +52,7 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
     await ActiveProfileIdStore.write(active.id);
     state = AsyncData(active);
     ref.invalidate(profilesListProvider);
+    ref.read(syncServiceProvider).scheduleSync();
     return active;
   }
 
@@ -67,6 +70,7 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
       state = AsyncData(created);
     }
     ref.invalidate(profilesListProvider);
+    ref.read(syncServiceProvider).scheduleSync();
     return created;
   }
 
@@ -83,6 +87,7 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
     await ActiveProfileIdStore.write(active.id);
     state = AsyncData(active);
     ref.invalidate(profilesListProvider);
+    ref.read(syncServiceProvider).scheduleSync();
     return updated;
   }
 
@@ -111,6 +116,7 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
     );
     final saved = await db.saveProfile(duplicated, setActive: false);
     ref.invalidate(profilesListProvider);
+    ref.read(syncServiceProvider).scheduleSync();
     return saved;
   }
 
@@ -124,6 +130,7 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
     state = AsyncData(active);
     ref.invalidate(profilesListProvider);
     ref.invalidate(profileSessionCountsProvider);
+    ref.read(syncServiceProvider).scheduleSync();
     return true;
   }
 }

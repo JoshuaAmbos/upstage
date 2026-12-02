@@ -24,15 +24,46 @@ class DbHelper {
     await db.execute(DbTables.createSpeechProfiles);
     await db.execute(DbTables.createRehearsalSessions);
     await db.execute(DbTables.createTelemetryPoints);
+    await db.execute(DbTables.createPendingDeletes);
     await db.execute(DbTables.createSessionsProfileIndex);
     await db.execute(DbTables.createTelemetrySessionIndex);
 
     final defaultProfile = SpeechProfile.defaultCapstone();
     await db.insert(
       DbTables.speechProfiles,
-      defaultProfile.toMap(),
+      _withSyncPending(defaultProfile.toMap()),
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+  }
+
+  static Future<void> upgradeSchema(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;',
+      );
+      await db.execute(
+        "ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'pending';",
+      );
+      await db.execute(
+        'ALTER TABLE ${DbTables.rehearsalSessions} ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;',
+      );
+      await db.execute(
+        "ALTER TABLE ${DbTables.rehearsalSessions} ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'pending';",
+      );
+      await db.execute(DbTables.createPendingDeletes);
+    }
+  }
+
+  static Map<String, Object?> _withSyncPending(Map<String, Object?> map) {
+    return {
+      ...map,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+      'sync_status': 'pending',
+    };
   }
 
   Future<Database?> _getDb() async {
@@ -47,6 +78,7 @@ class DbHelper {
         version: DbTables.databaseVersion,
         onConfigure: configureDatabase,
         onCreate: createSchema,
+        onUpgrade: upgradeSchema,
       );
       await _ensureSeededOnDb(_database!);
       return _database;
@@ -62,7 +94,7 @@ class DbHelper {
     if (rows.isEmpty) {
       await db.insert(
         DbTables.speechProfiles,
-        SpeechProfile.defaultCapstone().toMap(),
+        _withSyncPending(SpeechProfile.defaultCapstone().toMap()),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
@@ -114,13 +146,14 @@ class DbHelper {
       return;
     }
     await db.transaction((txn) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
       await txn.update(
         DbTables.speechProfiles,
-        {'is_active': 0},
+        {'is_active': 0, 'updated_at': now, 'sync_status': 'pending'},
       );
       await txn.update(
         DbTables.speechProfiles,
-        {'is_active': 1},
+        {'is_active': 1, 'updated_at': now, 'sync_status': 'pending'},
         where: 'id = ?',
         whereArgs: [profileId],
       );
@@ -155,7 +188,14 @@ class DbHelper {
 
     await db.transaction((txn) async {
       if (setActive) {
-        await txn.update(DbTables.speechProfiles, {'is_active': 0});
+        await txn.update(
+          DbTables.speechProfiles,
+          {
+            'is_active': 0,
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+            'sync_status': 'pending',
+          },
+        );
       }
       final existing = await txn.query(
         DbTables.speechProfiles,
@@ -167,14 +207,14 @@ class DbHelper {
       if (existing.isNotEmpty) {
         await txn.update(
           DbTables.speechProfiles,
-          effective.toMap(),
+          _withSyncPending(effective.toMap()),
           where: 'id = ?',
           whereArgs: [effective.id],
         );
       } else {
         await txn.insert(
           DbTables.speechProfiles,
-          effective.toMap(),
+          _withSyncPending(effective.toMap()),
           conflictAlgorithm: ConflictAlgorithm.abort,
         );
       }
@@ -213,7 +253,7 @@ class DbHelper {
       );
       await txn.update(
         DbTables.speechProfiles,
-        resolved.toMap(),
+        _withSyncPending(resolved.toMap()),
         where: 'id = ?',
         whereArgs: [profile.id],
       );
@@ -241,14 +281,14 @@ class DbHelper {
         final updated = activeProfile.copyWith(id: existingId);
         await txn.update(
           DbTables.speechProfiles,
-          updated.toMap(),
+          _withSyncPending(updated.toMap()),
           where: 'id = ?',
           whereArgs: [existingId],
         );
       } else {
         await txn.insert(
           DbTables.speechProfiles,
-          activeProfile.toMap(),
+          _withSyncPending(activeProfile.toMap()),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
@@ -275,6 +315,9 @@ class DbHelper {
       where: 'id = ?',
       whereArgs: [profileId],
     );
+    if (deleted > 0) {
+      await _recordPendingDelete(db, DbTables.speechProfiles, profileId);
+    }
     await getActiveProfile();
     return deleted > 0;
   }
@@ -329,7 +372,7 @@ class DbHelper {
     await db.transaction((txn) async {
       await txn.insert(
         DbTables.rehearsalSessions,
-        session.toMap(),
+        _withSyncPending(session.toMap()),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       final batch = txn.batch();
@@ -349,11 +392,14 @@ class DbHelper {
       _fallback.deleteSession(sessionId);
       return;
     }
-    await db.delete(
+    final deleted = await db.delete(
       DbTables.rehearsalSessions,
       where: 'id = ?',
       whereArgs: [sessionId],
     );
+    if (deleted > 0) {
+      await _recordPendingDelete(db, DbTables.rehearsalSessions, sessionId);
+    }
   }
 
   Future<List<TelemetryPoint>> getTelemetryForSession(String sessionId) async {
@@ -368,6 +414,192 @@ class DbHelper {
       orderBy: 'second_offset ASC',
     );
     return rows.map(TelemetryPoint.fromMap).toList();
+  }
+
+  Future<void> _recordPendingDelete(
+    Database db,
+    String tableName,
+    String recordId,
+  ) async {
+    await db.insert(DbTables.pendingDeletes, {
+      'table_name': tableName,
+      'record_id': recordId,
+      'deleted_at': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<List<SpeechProfile>> getPendingProfiles() async {
+    final db = await _getDb();
+    if (db == null) return const [];
+    final rows = await db.query(
+      DbTables.speechProfiles,
+      where: 'sync_status = ?',
+      whereArgs: ['pending'],
+    );
+    return rows.map(SpeechProfile.fromMap).toList();
+  }
+
+  Future<void> markProfilesSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db = await _getDb();
+    if (db == null) return;
+    final placeholders = List.filled(ids.length, '?').join(', ');
+    await db.rawUpdate(
+      "UPDATE ${DbTables.speechProfiles} SET sync_status = 'synced' WHERE id IN ($placeholders)",
+      ids,
+    );
+  }
+
+  Future<List<RehearsalSession>> getPendingSessions() async {
+    final db = await _getDb();
+    if (db == null) return const [];
+    final rows = await db.query(
+      DbTables.rehearsalSessions,
+      where: 'sync_status = ?',
+      whereArgs: ['pending'],
+    );
+    return rows.map(RehearsalSession.fromMap).toList();
+  }
+
+  Future<void> markSessionsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db = await _getDb();
+    if (db == null) return;
+    final placeholders = List.filled(ids.length, '?').join(', ');
+    await db.rawUpdate(
+      "UPDATE ${DbTables.rehearsalSessions} SET sync_status = 'synced' WHERE id IN ($placeholders)",
+      ids,
+    );
+  }
+
+  Future<List<Map<String, Object?>>> getPendingDeletes() async {
+    final db = await _getDb();
+    if (db == null) return const [];
+    return db.query(DbTables.pendingDeletes, orderBy: 'deleted_at ASC');
+  }
+
+  Future<void> clearPendingDelete(int deleteRowId) async {
+    final db = await _getDb();
+    if (db == null) return;
+    await db.delete(
+      DbTables.pendingDeletes,
+      where: 'id = ?',
+      whereArgs: [deleteRowId],
+    );
+  }
+
+  Future<void> upsertSyncedProfiles(List<SpeechProfile> profiles) async {
+    if (profiles.isEmpty) return;
+    final db = await _getDb();
+    if (db == null) return;
+
+    await db.transaction((txn) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final profile in profiles) {
+        final existing = await txn.query(
+          DbTables.speechProfiles,
+          columns: ['sync_status'],
+          where: 'id = ?',
+          whereArgs: [profile.id],
+          limit: 1,
+        );
+        if (existing.isNotEmpty && existing.first['sync_status'] == 'pending') {
+          continue;
+        }
+        await txn.insert(
+          DbTables.speechProfiles,
+          {
+            ...profile.toMap(),
+            'updated_at': now,
+            'sync_status': 'synced',
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  Future<void> upsertSyncedSessionsAndTelemetry({
+    required List<RehearsalSession> sessions,
+    required Map<String, List<TelemetryPoint>> telemetryBySession,
+  }) async {
+    if (sessions.isEmpty) return;
+    final db = await _getDb();
+    if (db == null) return;
+
+    await db.transaction((txn) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final session in sessions) {
+        final existing = await txn.query(
+          DbTables.rehearsalSessions,
+          columns: ['sync_status'],
+          where: 'id = ?',
+          whereArgs: [session.id],
+          limit: 1,
+        );
+        if (existing.isNotEmpty && existing.first['sync_status'] == 'pending') {
+          continue;
+        }
+        await txn.insert(
+          DbTables.rehearsalSessions,
+          {
+            ...session.toMap(),
+            'updated_at': now,
+            'sync_status': 'synced',
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+
+        final points = telemetryBySession[session.id];
+        if (points != null && points.isNotEmpty) {
+          await txn.delete(
+            DbTables.telemetryPoints,
+            where: 'session_id = ?',
+            whereArgs: [session.id],
+          );
+          final batch = txn.batch();
+          for (final point in points) {
+            batch.insert(
+              DbTables.telemetryPoints,
+              {
+                'session_id': session.id,
+                'second_offset': point.secondOffset,
+                'instant_wpm': point.instantWpm,
+                'is_pause_event': point.isPauseEvent ? 1 : 0,
+              },
+            );
+          }
+          await batch.commit(noResult: true);
+        }
+      }
+    });
+  }
+
+  /// Clears all user-owned local records (profiles, sessions, telemetry, and
+  /// pending deletes) and re-seeds the default profile so the app remains in a
+  /// valid state when switching accounts or signing out.
+  Future<void> clearLocalUserData() async {
+    final db = await _getDb();
+    if (db == null) {
+      _fallback.clearAll();
+      return;
+    }
+
+    await db.transaction((txn) async {
+      await txn.delete(DbTables.pendingDeletes);
+      await txn.delete(DbTables.telemetryPoints);
+      await txn.delete(DbTables.rehearsalSessions);
+      await txn.delete(DbTables.speechProfiles);
+      await txn.insert(
+        DbTables.speechProfiles,
+        {
+          ...SpeechProfile.defaultCapstone().toMap(),
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+          'sync_status': 'synced',
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   Future<void> close() async {
@@ -526,5 +758,12 @@ class _FallbackMemoryStore {
 
   List<TelemetryPoint> getTelemetryForSession(String sessionId) {
     return List<TelemetryPoint>.from(_telemetry[sessionId] ?? const []);
+  }
+
+  void clearAll() {
+    _profiles.clear();
+    _sessions.clear();
+    _telemetry.clear();
+    ensureSeeded();
   }
 }

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/providers/app_preferences_provider.dart';
+import '../../../core/providers/auth_provider.dart';
+import '../../../core/services/sync_service.dart';
 import '../../../core/theme/hud_colors.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -55,12 +58,208 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
     );
   }
 
+  Future<void> _connectAnonymousBackup() async {
+    final connected =
+        await ref.read(authControllerProvider).ensureAnonymousSession();
+    if (connected) {
+      await ref.read(syncServiceProvider).syncAll();
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          connected
+              ? 'Guest backup session connected.'
+              : 'Could not connect right now. Try again when online.',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _syncNow() async {
+    final syncService = ref.read(syncServiceProvider);
+    final ok = await syncService.syncAll();
+    if (!mounted) return;
+    final detail = syncService.lastError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Cloud sync completed.'
+              : 'Sync failed${detail != null ? ': $detail' : '. Check your connection and try again.'}',
+        ),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  Future<void> _showAuthDialog({required bool isLinking}) async {
+    final emailController = TextEditingController();
+    final passwordController = TextEditingController();
+    String? errorText;
+    bool isSubmitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            Future<void> submit() async {
+              final email = emailController.text.trim();
+              final password = passwordController.text;
+              if (email.isEmpty || !email.contains('@')) {
+                setDialogState(() => errorText = 'Enter a valid email address.');
+                return;
+              }
+              if (password.length < 6) {
+                setDialogState(
+                  () => errorText = 'Password must be at least 6 characters.',
+                );
+                return;
+              }
+
+              setDialogState(() {
+                isSubmitting = true;
+                errorText = null;
+              });
+
+              try {
+                final auth = ref.read(authControllerProvider);
+                if (isLinking) {
+                  await auth.linkEmailAndPassword(
+                    email: email,
+                    password: password,
+                  );
+                } else {
+                  await auth.signInWithEmailAndPassword(
+                    email: email,
+                    password: password,
+                  );
+                  await ref.read(syncServiceProvider).syncAll();
+                }
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+                if (mounted) {
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        isLinking
+                            ? 'Account linked. Check your email if confirmation is enabled.'
+                            : 'Signed in as $email.',
+                      ),
+                    ),
+                  );
+                }
+              } on AuthException catch (e) {
+                setDialogState(() {
+                  errorText = e.message;
+                  isSubmitting = false;
+                });
+              } catch (_) {
+                setDialogState(() {
+                  errorText = 'Unable to reach Supabase right now.';
+                  isSubmitting = false;
+                });
+              }
+            }
+
+            return AlertDialog(
+              title: Text(isLinking ? 'Link Email & Password' : 'Sign In'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!isLinking) ...[
+                    Text(
+                      'Signing in to an existing account will replace local guest data on this device.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.colors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@example.com',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      hintText: 'At least 6 characters',
+                    ),
+                    onSubmitted: (_) => isSubmitting ? null : submit(),
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      errorText!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: isSubmitting ? null : submit,
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(isLinking ? 'Link Account' : 'Sign In'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    emailController.dispose();
+    passwordController.dispose();
+  }
+
+  Future<void> _signOut() async {
+    await ref.read(authControllerProvider).signOut();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Signed out.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final currentTheme = ref.watch(themeModeProvider);
     final darkStageHud = ref.watch(darkStageHudModeProvider);
     final speakerAsync = ref.watch(speakerNameProvider);
+    final supabaseClient = ref.watch(supabaseClientProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final isSyncing = ref.watch(isSyncingProvider);
 
     if (!_nameInitialized && speakerAsync.hasValue) {
       _nameInitialized = true;
@@ -412,6 +611,27 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
                   ],
                 ),
               ),
+              const SizedBox(height: 24),
+              Text(
+                'ACCOUNT & BACKUP',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.0,
+                  color: colors.brandPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _AccountBackupCard(
+                isConfigured: supabaseClient != null,
+                user: currentUser,
+                isSyncing: isSyncing,
+                onConnectGuest: _connectAnonymousBackup,
+                onSyncNow: _syncNow,
+                onLinkEmail: () => _showAuthDialog(isLinking: true),
+                onSignIn: () => _showAuthDialog(isLinking: false),
+                onSignOut: _signOut,
+              ),
               const SizedBox(height: 20),
               Center(
                 child: Text(
@@ -427,6 +647,193 @@ class _SettingsScreenBodyState extends ConsumerState<_SettingsScreenBody> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AccountBackupCard extends StatelessWidget {
+  final bool isConfigured;
+  final User? user;
+  final bool isSyncing;
+  final VoidCallback onConnectGuest;
+  final VoidCallback onSyncNow;
+  final VoidCallback onLinkEmail;
+  final VoidCallback onSignIn;
+  final VoidCallback onSignOut;
+
+  const _AccountBackupCard({
+    required this.isConfigured,
+    required this.user,
+    required this.isSyncing,
+    required this.onConnectGuest,
+    required this.onSyncNow,
+    required this.onLinkEmail,
+    required this.onSignIn,
+    required this.onSignOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    final String title;
+    final String subtitle;
+    final String badgeLabel;
+    final Color badgeColor;
+
+    if (!isConfigured) {
+      title = 'Cloud Backup Not Configured';
+      subtitle = 'Run with --dart-define-from-file=.env to enable';
+      badgeLabel = 'Local';
+      badgeColor = colors.textMuted;
+    } else if (user == null) {
+      title = 'Local Only (Offline)';
+      subtitle = 'Connect a guest session for zero-friction backup';
+      badgeLabel = 'Offline';
+      badgeColor = colors.textMuted;
+    } else if (user!.isAnonymous) {
+      title = 'Guest Backup Active';
+      subtitle = 'Link an email to keep your data across devices';
+      badgeLabel = 'Guest';
+      badgeColor = AppColors.paceTargetGreen;
+    } else {
+      title = user!.email ?? 'Linked Account';
+      subtitle = 'Account linked and ready for cloud sync';
+      badgeLabel = 'Linked';
+      badgeColor = AppColors.paceTargetGreen;
+    }
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.inputBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 2,
+            ),
+            title: Text(
+              title,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: colors.textHeading,
+              ),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: colors.textMuted,
+              ),
+            ),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                badgeLabel,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: badgeColor,
+                ),
+              ),
+            ),
+          ),
+          if (isConfigured && user == null) ...[
+            Container(height: 1, color: colors.surfaceLevel0),
+            ListTile(
+              onTap: onConnectGuest,
+              leading: Icon(Icons.cloud_done_outlined, color: colors.brandPrimary),
+              title: Text(
+                'Connect Guest Backup',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.brandPrimary,
+                ),
+              ),
+            ),
+          ],
+          if (isConfigured && user != null) ...[
+            Container(height: 1, color: colors.surfaceLevel0),
+            ListTile(
+              onTap: isSyncing ? null : onSyncNow,
+              leading: isSyncing
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.brandPrimary,
+                      ),
+                    )
+                  : Icon(Icons.sync_rounded, color: colors.brandPrimary),
+              title: Text(
+                isSyncing ? 'Syncing...' : 'Sync Now',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.brandPrimary,
+                ),
+              ),
+            ),
+          ],
+          if (isConfigured && user != null && user!.isAnonymous) ...[
+            Container(height: 1, color: colors.surfaceLevel0),
+            ListTile(
+              onTap: onLinkEmail,
+              leading: Icon(Icons.person_add_alt_1_outlined,
+                  color: colors.brandPrimary),
+              title: Text(
+                'Link Email & Password',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.brandPrimary,
+                ),
+              ),
+            ),
+            Container(height: 1, color: colors.surfaceLevel0),
+            ListTile(
+              onTap: onSignIn,
+              leading: Icon(Icons.login_rounded, color: colors.textHeading),
+              title: Text(
+                'Sign In to Existing Account',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textHeading,
+                ),
+              ),
+            ),
+          ],
+          if (isConfigured && user != null && !user!.isAnonymous) ...[
+            Container(height: 1, color: colors.surfaceLevel0),
+            ListTile(
+              onTap: onSignOut,
+              leading: Icon(Icons.logout_rounded, color: colors.textMuted),
+              title: Text(
+                'Sign Out',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textHeading,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

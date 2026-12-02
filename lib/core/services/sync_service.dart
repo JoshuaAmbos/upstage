@@ -1,0 +1,268 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../features/profiles/domain/speech_profile.dart';
+import '../../features/profiles/presentation/providers/profile_providers.dart';
+import '../../features/sessions/domain/rehearsal_session.dart';
+import '../../features/sessions/domain/telemetry_point.dart';
+import '../../features/sessions/presentation/providers/session_providers.dart';
+import '../database/tables.dart';
+import 'auth_provider_bridge.dart';
+
+final syncServiceProvider = Provider<SyncService>((ref) {
+  return SyncService(ref);
+});
+
+final isSyncingProvider = NotifierProvider<IsSyncingNotifier, bool>(
+  IsSyncingNotifier.new,
+);
+
+class IsSyncingNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setSyncing(bool value) {
+    state = value;
+  }
+}
+
+/// Local-first synchronization service between SQLite (`DbHelper`) and
+/// Supabase Postgres.
+class SyncService {
+  final Ref _ref;
+  Future<bool>? _inFlightSync;
+  String? lastError;
+
+  SyncService(this._ref);
+
+  /// Triggers a background sync without blocking the caller.
+  void scheduleSync() {
+    unawaited(syncAll());
+  }
+
+  /// Pushes pending local changes (deletes, profiles, sessions + telemetry)
+  /// to Supabase, then pulls remote records for the signed-in user.
+  /// If a sync is already running, awaits the in-flight sync instead of failing.
+  Future<bool> syncAll() {
+    final existing = _inFlightSync;
+    if (existing != null) return existing;
+
+    final future = _runSync();
+    _inFlightSync = future;
+    future.whenComplete(() {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    });
+    return future;
+  }
+
+  Future<bool> _runSync() async {
+    final client = _ref.read(syncSupabaseClientProvider);
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) {
+      lastError = 'Not signed in to Supabase.';
+      return false;
+    }
+
+    _ref.read(isSyncingProvider.notifier).setSyncing(true);
+    lastError = null;
+    try {
+      await _pushDeletes(client, user.id);
+      await _pushProfiles(client, user.id);
+      await _pushSessions(client, user.id);
+      await _pullRemote(client, user.id);
+
+      _ref.invalidate(profilesListProvider);
+      _ref.invalidate(activeProfileProvider);
+      _ref.invalidate(activeProfileSessionsProvider);
+      _ref.invalidate(profileSessionCountsProvider);
+      return true;
+    } catch (e, st) {
+      lastError = e.toString();
+      if (kDebugMode) {
+        debugPrint('SyncService.syncAll failed: $e\n$st');
+      }
+      return false;
+    } finally {
+      _ref.read(isSyncingProvider.notifier).setSyncing(false);
+    }
+  }
+
+  Future<void> _pushDeletes(SupabaseClient client, String userId) async {
+    final db = _ref.read(dbHelperProvider);
+    final deletes = await db.getPendingDeletes();
+    if (deletes.isEmpty) return;
+
+    final deletedAt = DateTime.now().toUtc().toIso8601String();
+    for (final row in deletes) {
+      final rowId = (row['id'] as num).toInt();
+      final tableName = row['table_name'] as String;
+      final recordId = row['record_id'] as String;
+
+      if (tableName == DbTables.speechProfiles ||
+          tableName == DbTables.rehearsalSessions) {
+        await client
+            .from(tableName)
+            .update({'deleted_at': deletedAt, 'updated_at': deletedAt})
+            .eq('user_id', userId)
+            .eq('id', recordId);
+      }
+      await db.clearPendingDelete(rowId);
+    }
+  }
+
+  Future<void> _pushProfiles(SupabaseClient client, String userId) async {
+    final db = _ref.read(dbHelperProvider);
+    final pending = await db.getPendingProfiles();
+    if (pending.isEmpty) return;
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final payload = pending
+        .map(
+          (p) => {
+            'user_id': userId,
+            'id': p.id,
+            'title': p.title,
+            'min_wpm': p.minWpm,
+            'max_wpm': p.maxWpm,
+            'rush_threshold': p.rushThreshold,
+            'target_duration_seconds': p.targetDurationSeconds,
+            'is_active': p.isActive,
+            'created_at': p.createdAt,
+            'updated_at': nowIso,
+            'deleted_at': null,
+          },
+        )
+        .toList();
+
+    await client
+        .from(DbTables.speechProfiles)
+        .upsert(payload, onConflict: 'user_id,id');
+    await db.markProfilesSynced(pending.map((p) => p.id).toList());
+  }
+
+  Future<void> _pushSessions(SupabaseClient client, String userId) async {
+    final db = _ref.read(dbHelperProvider);
+    final pending = await db.getPendingSessions();
+    if (pending.isEmpty) return;
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final sessionPayload = pending
+        .map(
+          (s) => {
+            'user_id': userId,
+            'id': s.id,
+            'profile_id': s.profileId,
+            'start_timestamp': s.startTimestamp,
+            'actual_duration_seconds': s.actualDurationSeconds,
+            'total_words': s.totalWords,
+            'average_wpm': s.averageWpm,
+            'pause_count': s.pauseCount,
+            'pace_consistency_score': s.paceConsistencyScore,
+            'reflection_notes': s.reflectionNotes,
+            'updated_at': nowIso,
+            'deleted_at': null,
+          },
+        )
+        .toList();
+
+    await client
+        .from(DbTables.rehearsalSessions)
+        .upsert(sessionPayload, onConflict: 'user_id,id');
+
+    for (final session in pending) {
+      final points = await db.getTelemetryForSession(session.id);
+      if (points.isEmpty) continue;
+
+      await client
+          .from(DbTables.telemetryPoints)
+          .delete()
+          .eq('user_id', userId)
+          .eq('session_id', session.id);
+
+      final telemetryPayload = points
+          .map(
+            (pt) => {
+              'user_id': userId,
+              'session_id': session.id,
+              'second_offset': pt.secondOffset,
+              'instant_wpm': pt.instantWpm,
+              'is_pause_event': pt.isPauseEvent,
+            },
+          )
+          .toList();
+
+      await client.from(DbTables.telemetryPoints).insert(telemetryPayload);
+    }
+
+    await db.markSessionsSynced(pending.map((s) => s.id).toList());
+  }
+
+  Future<void> _pullRemote(SupabaseClient client, String userId) async {
+    final db = _ref.read(dbHelperProvider);
+
+    final profileRows = await client
+        .from(DbTables.speechProfiles)
+        .select()
+        .eq('user_id', userId)
+        .isFilter('deleted_at', null);
+
+    final profiles = (profileRows as List<dynamic>).map((raw) {
+      final row = Map<String, Object?>.from(raw as Map);
+      return SpeechProfile(
+        id: row['id'] as String,
+        title: row['title'] as String,
+        minWpm: (row['min_wpm'] as num).toInt(),
+        maxWpm: (row['max_wpm'] as num).toInt(),
+        rushThreshold: (row['rush_threshold'] as num).toInt(),
+        targetDurationSeconds: (row['target_duration_seconds'] as num).toInt(),
+        isActive: (row['is_active'] as bool?) ?? false,
+        createdAt: (row['created_at'] as num).toInt(),
+      );
+    }).toList();
+
+    await db.upsertSyncedProfiles(profiles);
+
+    final sessionRows = await client
+        .from(DbTables.rehearsalSessions)
+        .select()
+        .eq('user_id', userId)
+        .isFilter('deleted_at', null);
+
+    final sessions = (sessionRows as List<dynamic>).map((raw) {
+      final row = Map<String, Object?>.from(raw as Map);
+      return RehearsalSession.fromMap(row);
+    }).toList();
+
+    if (sessions.isEmpty) return;
+
+    final sessionIds = sessions.map((s) => s.id).toList();
+    final telemetryRows = await client
+        .from(DbTables.telemetryPoints)
+        .select()
+        .eq('user_id', userId)
+        .inFilter('session_id', sessionIds)
+        .order('second_offset', ascending: true);
+
+    final telemetryBySession = <String, List<TelemetryPoint>>{};
+    for (final raw in telemetryRows as List<dynamic>) {
+      final row = Map<String, Object?>.from(raw as Map);
+      final sessionId = row['session_id'] as String;
+      telemetryBySession.putIfAbsent(sessionId, () => []).add(
+            TelemetryPoint(
+              sessionId: sessionId,
+              secondOffset: (row['second_offset'] as num).toInt(),
+              instantWpm: (row['instant_wpm'] as num).toDouble(),
+              isPauseEvent: (row['is_pause_event'] as bool?) ?? false,
+            ),
+          );
+    }
+
+    await db.upsertSyncedSessionsAndTelemetry(
+      sessions: sessions,
+      telemetryBySession: telemetryBySession,
+    );
+  }
+}
