@@ -49,11 +49,15 @@ class _MainShellState extends State<MainShell> {
   ];
 
   int _currentIndex = 0;
+  bool _isForward = true;
 
   void _selectTab(int index) {
     HapticFeedback.selectionClick();
     if (_currentIndex == index) return;
-    setState(() => _currentIndex = index);
+    setState(() {
+      _isForward = index > _currentIndex;
+      _currentIndex = index;
+    });
   }
 
   @override
@@ -73,25 +77,41 @@ class _MainShellState extends State<MainShell> {
       child: Scaffold(
         backgroundColor: colors.surfaceLevel0,
         extendBody: true,
-        body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.015),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
-            );
-          },
-          child: KeyedSubtree(
-            key: ValueKey<int>(_currentIndex),
-            child: tabs[_currentIndex],
+        body: ClipRect(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) {
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ...previousChildren,
+                  ?currentChild,
+                ],
+              );
+            },
+            transitionBuilder: (child, animation) {
+              final bool isIncoming =
+                  child.key == ValueKey<int>(_currentIndex);
+              final double slideSign = isIncoming
+                  ? (_isForward ? 1.0 : -1.0)
+                  : (_isForward ? -1.0 : 1.0);
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: Offset(slideSign * 0.06, 0.0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: KeyedSubtree(
+              key: ValueKey<int>(_currentIndex),
+              child: tabs[_currentIndex],
+            ),
           ),
         ),
         bottomNavigationBar: SafeArea(

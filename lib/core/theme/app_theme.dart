@@ -27,6 +27,15 @@ class AppTheme {
       brightness: brightness,
       scaffoldBackgroundColor: scaffoldBackgroundColor,
       colorScheme: colorScheme,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+        },
+      ),
       extensions: [colorsExtension],
       cardTheme: CardThemeData(
         color: colorsExtension.surfaceLevel1,
