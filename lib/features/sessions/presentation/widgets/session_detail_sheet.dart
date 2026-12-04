@@ -5,6 +5,7 @@ import '../../../../core/theme/hud_colors.dart';
 import '../../../profiles/domain/speech_profile.dart';
 import '../../domain/rehearsal_session.dart';
 import '../providers/session_providers.dart';
+import 'pacing_timeline_card.dart';
 
 Future<void> showSessionDetailSheet({
   required BuildContext context,
@@ -85,6 +86,7 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final showTranscript = ref.watch(showTranscriptInSessionsProvider);
+    final telemetryAsync = ref.watch(sessionTelemetryProvider(widget.session.id));
     final transcript = widget.session.transcript?.trim() ?? '';
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -183,6 +185,50 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                       ),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'PACING TIMELINE',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.9,
+                  color: colors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              telemetryAsync.when(
+                loading: () => Container(
+                  height: 148,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.surfaceLevel2,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.inputBorder),
+                  ),
+                  child: const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+                error: (_, _) => Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceLevel2,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.inputBorder),
+                  ),
+                  child: Text(
+                    'Unable to load pacing timeline.',
+                    style: TextStyle(fontSize: 13, color: colors.textMuted),
+                  ),
+                ),
+                data: (points) => PacingTimelineCard(
+                  points: points,
+                  profile: widget.profile,
+                  durationSeconds: widget.session.actualDurationSeconds,
                 ),
               ),
               const SizedBox(height: 20),

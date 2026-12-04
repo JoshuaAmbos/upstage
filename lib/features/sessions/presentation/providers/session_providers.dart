@@ -11,6 +11,12 @@ final activeProfileSessionsProvider =
   return db.getSessionsForProfile(activeProfile.id);
 });
 
+final sessionTelemetryProvider =
+    FutureProvider.family<List<TelemetryPoint>, String>((ref, sessionId) {
+  final db = ref.watch(dbHelperProvider);
+  return db.getTelemetryForSession(sessionId);
+});
+
 final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
   return SessionRepository(ref);
 });
