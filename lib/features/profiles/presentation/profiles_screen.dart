@@ -339,7 +339,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.9,
-                    color: Colors.white.withValues(alpha: 0.82),
+                    color: Colors.white.withValues(alpha: 0.9),
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -363,7 +363,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.86),
+                    color: Colors.white.withValues(alpha: 0.94),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),

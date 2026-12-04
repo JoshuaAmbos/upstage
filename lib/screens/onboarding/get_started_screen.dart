@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/constants/app_assets.dart';
@@ -20,10 +21,20 @@ class GetStartedScreen extends StatefulWidget {
 }
 
 class _GetStartedScreenState extends State<GetStartedScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  static const List<String> _capabilities = [
+    'Live WPM',
+    'Rush Alerts',
+    'On-Device',
+  ];
+
   late final AnimationController _entranceController;
+  late final AnimationController _floatController;
   late final Animation<double> _fadeAnimation;
   late final Animation<Offset> _slideAnimation;
+  late final Animation<double> _chipFloatAnimation;
+  Timer? _capabilityTimer;
+  int _capabilityIndex = 0;
 
   @override
   void initState() {
@@ -41,10 +52,31 @@ class _GetStartedScreenState extends State<GetStartedScreen>
       begin: const Offset(0, 0.04),
       end: Offset.zero,
     ).animate(curved);
+
+    _floatController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2800),
+    )..repeat(reverse: true);
+    _chipFloatAnimation = CurvedAnimation(
+      parent: _floatController,
+      curve: Curves.easeInOut,
+    );
+
+    _capabilityTimer = Timer.periodic(
+      const Duration(milliseconds: 2400),
+      (_) {
+        if (!mounted) return;
+        setState(() {
+          _capabilityIndex = (_capabilityIndex + 1) % _capabilities.length;
+        });
+      },
+    );
   }
 
   @override
   void dispose() {
+    _capabilityTimer?.cancel();
+    _floatController.dispose();
     _entranceController.dispose();
     super.dispose();
   }
@@ -149,35 +181,55 @@ class _GetStartedScreenState extends State<GetStartedScreen>
             Positioned(
               top: heroHeight * 0.10,
               left: 0,
-              child: _HudMicroChip(
-                leading: Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: colors.paceTarget,
-                    shape: BoxShape.circle,
+              child: AnimatedBuilder(
+                animation: _chipFloatAnimation,
+                builder: (context, child) {
+                  final dy = (_chipFloatAnimation.value - 0.5) * 8.0;
+                  return Transform.translate(
+                    offset: Offset(0, dy),
+                    child: child,
+                  );
+                },
+                child: _HudMicroChip(
+                  leading: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: colors.paceTarget,
+                      shape: BoxShape.circle,
+                    ),
                   ),
+                  label: '142 WPM',
+                  isTabular: true,
                 ),
-                label: '142 WPM',
-                isTabular: true,
               ),
             ),
             Positioned(
               top: heroHeight * 0.24,
               right: 0,
-              child: _HudMicroChip(
-                leading: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _MiniBar(height: 6, color: colors.paceSlow),
-                    const SizedBox(width: 2),
-                    _MiniBar(height: 11, color: colors.paceTarget),
-                    const SizedBox(width: 2),
-                    _MiniBar(height: 8, color: colors.brandPrimary),
-                  ],
+              child: AnimatedBuilder(
+                animation: _chipFloatAnimation,
+                builder: (context, child) {
+                  final dy = (0.5 - _chipFloatAnimation.value) * 8.0;
+                  return Transform.translate(
+                    offset: Offset(0, dy),
+                    child: child,
+                  );
+                },
+                child: _HudMicroChip(
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _MiniBar(height: 6, color: colors.paceSlow),
+                      const SizedBox(width: 2),
+                      _MiniBar(height: 11, color: colors.paceTarget),
+                      const SizedBox(width: 2),
+                      _MiniBar(height: 8, color: colors.brandPrimary),
+                    ],
+                  ),
+                  label: 'On Pace',
                 ),
-                label: 'On Pace',
               ),
             ),
           ],
@@ -187,33 +239,63 @@ class _GetStartedScreenState extends State<GetStartedScreen>
   }
 
   Widget _buildCapabilitiesRow(UpstageColors colors) {
-    const items = ['Live WPM', 'Rush Alerts', 'On-Device'];
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        for (int i = 0; i < items.length; i++) ...[
-          Text(
-            items[i],
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: colors.textMuted,
+    final currentLabel = _capabilities[_capabilityIndex];
+
+    return ClipRect(
+      child: SizedBox(
+        height: 26,
+        width: 200,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 450),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            final isIncoming = child.key == ValueKey<int>(_capabilityIndex);
+            final slideTween = isIncoming
+                ? Tween<Offset>(
+                    begin: const Offset(0.45, 0),
+                    end: Offset.zero,
+                  )
+                : Tween<Offset>(
+                    begin: const Offset(-0.45, 0),
+                    end: Offset.zero,
+                  );
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: slideTween.animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: Center(
+            key: ValueKey<int>(_capabilityIndex),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: colors.brandPrimary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  currentLabel,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.1,
+                    color: colors.textMuted,
+                  ),
+                ),
+              ],
             ),
           ),
-          if (i < items.length - 1)
-            Container(
-              width: 3.5,
-              height: 3.5,
-              decoration: BoxDecoration(
-                color: colors.brandPrimary.withValues(alpha: 0.7),
-                shape: BoxShape.circle,
-              ),
-            ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 

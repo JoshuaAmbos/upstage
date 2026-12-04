@@ -59,28 +59,40 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final tabs = [
+      HomeScreen(
+        speakerName: widget.speakerName,
+        activeProfile: widget.activeProfile,
+        onStartPractice: widget.onStartPractice,
+      ),
+      const ProfilesScreen(),
+      MeScreen(fallbackSpeakerName: widget.speakerName),
+    ];
 
     return EnsureProviderScope(
       child: Scaffold(
         backgroundColor: colors.surfaceLevel0,
         extendBody: true,
-        body: IndexedStack(
-          index: _currentIndex,
-          children: [
-            TickerMode(
-              enabled: _currentIndex == 0,
-              child: HomeScreen(
-                speakerName: widget.speakerName,
-                activeProfile: widget.activeProfile,
-                onStartPractice: widget.onStartPractice,
+        body: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.015),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
               ),
-            ),
-            TickerMode(
-              enabled: _currentIndex == 1,
-              child: const ProfilesScreen(),
-            ),
-            MeScreen(fallbackSpeakerName: widget.speakerName),
-          ],
+            );
+          },
+          child: KeyedSubtree(
+            key: ValueKey<int>(_currentIndex),
+            child: tabs[_currentIndex],
+          ),
         ),
         bottomNavigationBar: SafeArea(
           child: Padding(
@@ -91,6 +103,9 @@ class _MainShellState extends State<MainShell> {
               decoration: BoxDecoration(
                 color: colors.surfaceLevel1,
                 borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: colors.inputBorder.withValues(alpha: 0.6),
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(
@@ -103,60 +118,82 @@ class _MainShellState extends State<MainShell> {
                   ),
                 ],
               ),
-              child: Row(
-                children: List.generate(_tabs.length, (index) {
-                  final tab = _tabs[index];
-                  final isSelected = _currentIndex == index;
-                  final foreground =
-                      isSelected ? Colors.white : colors.textMuted;
-
-                  return Expanded(
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () => _selectTab(index),
-                        borderRadius: BorderRadius.circular(999),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          height: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? AppColors.brandPrimary
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isSelected ? tab.activeIcon : tab.inactiveIcon,
-                                size: 20,
-                                color: foreground,
-                              ),
-                              const SizedBox(height: 2),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  tab.label,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                    color: foreground,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+              child: Stack(
+                children: [
+                  AnimatedAlign(
+                    alignment: Alignment(
+                      -1.0 + (2.0 * _currentIndex / (_tabs.length - 1)),
+                      0.0,
+                    ),
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / _tabs.length,
+                      heightFactor: 1.0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppColors.brandPrimary,
+                          borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
-                  );
-                }),
+                  ),
+                  Row(
+                    children: List.generate(_tabs.length, (index) {
+                      final tab = _tabs[index];
+                      final isSelected = _currentIndex == index;
+                      final foreground =
+                          isSelected ? Colors.white : colors.textMuted;
+
+                      return Expanded(
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => _selectTab(index),
+                            borderRadius: BorderRadius.circular(999),
+                            child: SizedBox(
+                              height: double.infinity,
+                              child: AnimatedScale(
+                                scale: isSelected ? 1.0 : 0.94,
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeOutCubic,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      isSelected
+                                          ? tab.activeIcon
+                                          : tab.inactiveIcon,
+                                      size: 20,
+                                      color: foreground,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: AnimatedDefaultTextStyle(
+                                        duration:
+                                            const Duration(milliseconds: 200),
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                          color: foreground,
+                                        ),
+                                        child: Text(tab.label),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ],
               ),
             ),
           ),

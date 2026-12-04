@@ -427,7 +427,7 @@ class _HomeScreenBody extends ConsumerWidget {
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.9,
-                          color: Colors.white.withValues(alpha: 0.8),
+                          color: Colors.white.withValues(alpha: 0.9),
                         ),
                       ),
                       const SizedBox(height: 5),
@@ -450,7 +450,7 @@ class _HomeScreenBody extends ConsumerWidget {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: Colors.white.withValues(alpha: 0.85),
+                          color: Colors.white.withValues(alpha: 0.94),
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
@@ -545,11 +545,12 @@ class _HomeScreenBody extends ConsumerWidget {
     required double meanWpm,
     required double meanConsistency,
   }) {
-    final Color wpmColor = hasSessions
+    final bool hasSpokenData = hasSessions && meanWpm > 0;
+    final Color wpmColor = hasSpokenData
         ? _speedAccentColor(meanWpm, activeProfile)
-        : colors.textHeading;
-    final Color consistencyColor = !hasSessions
-        ? colors.textHeading
+        : colors.textMuted;
+    final Color consistencyColor = !hasSpokenData
+        ? colors.textMuted
         : (meanConsistency >= 75
             ? AppColors.paceTargetGreen
             : (meanConsistency >= 50
@@ -569,7 +570,7 @@ class _HomeScreenBody extends ConsumerWidget {
             Expanded(
               child: _ProfileStatColumn(
                 label: 'Avg. Words-per-minute',
-                value: hasSessions ? '${meanWpm.round()} WPM' : '-- WPM',
+                value: hasSpokenData ? '${meanWpm.round()} WPM' : '-- WPM',
                 valueColor: wpmColor,
               ),
             ),
@@ -581,7 +582,9 @@ class _HomeScreenBody extends ConsumerWidget {
             Expanded(
               child: _ProfileStatColumn(
                 label: 'Pace Consistency %',
-                value: hasSessions ? '${meanConsistency.round()} %' : '-- %',
+                value: hasSpokenData
+                    ? '${meanConsistency.round()} %'
+                    : '-- %',
                 valueColor: consistencyColor,
               ),
             ),
@@ -600,16 +603,43 @@ class _HomeScreenBody extends ConsumerWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(
-            'Sessions for ${activeProfile.title}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.3,
-              color: colors.textHeading,
-            ),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Sessions for ${activeProfile.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.3,
+                    color: colors.textHeading,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                key: const Key('home_sessions_count_pill'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.brandPrimary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$sessionCount',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.brandPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         if (sessionCount > 0) ...[
@@ -632,24 +662,6 @@ class _HomeScreenBody extends ConsumerWidget {
             ),
           ),
         ],
-        const SizedBox(width: 8),
-        Container(
-          key: const Key('home_sessions_count_pill'),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: colors.surfaceLevel2,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            '$sessionCount',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: colors.textSecondary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -723,7 +735,10 @@ class _HomeScreenBody extends ConsumerWidget {
     required RehearsalSession session,
     required SpeechProfile profile,
   }) {
-    final wpmColor = _speedAccentColor(session.averageWpm, profile);
+    final bool hasPace = session.averageWpm > 0;
+    final wpmColor = hasPace
+        ? _speedAccentColor(session.averageWpm, profile)
+        : colors.textMuted;
 
     return Dismissible(
       key: ValueKey('session_${session.id}'),
@@ -751,6 +766,15 @@ class _HomeScreenBody extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
+              Container(
+                width: 3,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: wpmColor,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -810,7 +834,7 @@ class _HomeScreenBody extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '${session.averageWpm.round()}',
+                    hasPace ? '${session.averageWpm.round()}' : '--',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
@@ -822,7 +846,7 @@ class _HomeScreenBody extends ConsumerWidget {
                   Text(
                     'WPM',
                     style: TextStyle(
-                      fontSize: 9,
+                      fontSize: 10,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.4,
                       color: colors.textMuted,
@@ -830,6 +854,12 @@ class _HomeScreenBody extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: colors.textMuted,
             ),
           ],
         ),

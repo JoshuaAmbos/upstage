@@ -464,10 +464,7 @@ class _SettingsSectionCard extends StatelessWidget {
     final colors = context.colors;
     return Material(
       color: colors.surfaceLevel1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.inputBorder),
-      ),
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: double.infinity,
@@ -488,7 +485,7 @@ class _SettingsCardDivider extends StatelessWidget {
     return Divider(
       height: 1,
       thickness: 1,
-      color: context.colors.inputBorder.withValues(alpha: 0.45),
+      color: context.colors.surfaceLevel2,
     );
   }
 }
