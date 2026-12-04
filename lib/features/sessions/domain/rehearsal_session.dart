@@ -11,6 +11,7 @@ class RehearsalSession {
   final int pauseCount;
   final double paceConsistencyScore;
   final String? reflectionNotes;
+  final String? transcript;
 
   const RehearsalSession({
     required this.id,
@@ -22,6 +23,7 @@ class RehearsalSession {
     required this.pauseCount,
     required this.paceConsistencyScore,
     this.reflectionNotes,
+    this.transcript,
   });
 
   String get formattedDuration {
@@ -66,7 +68,28 @@ class RehearsalSession {
       'pause_count': pauseCount,
       'pace_consistency_score': paceConsistencyScore,
       'reflection_notes': reflectionNotes,
+      'transcript': transcript,
     };
+  }
+
+  RehearsalSession copyWith({
+    String? reflectionNotes,
+    bool clearReflectionNotes = false,
+    String? transcript,
+  }) {
+    return RehearsalSession(
+      id: id,
+      profileId: profileId,
+      startTimestamp: startTimestamp,
+      actualDurationSeconds: actualDurationSeconds,
+      totalWords: totalWords,
+      averageWpm: averageWpm,
+      pauseCount: pauseCount,
+      paceConsistencyScore: paceConsistencyScore,
+      reflectionNotes:
+          clearReflectionNotes ? null : (reflectionNotes ?? this.reflectionNotes),
+      transcript: transcript ?? this.transcript,
+    );
   }
 
   factory RehearsalSession.fromMap(Map<String, Object?> map) {
@@ -80,6 +103,7 @@ class RehearsalSession {
       pauseCount: (map['pause_count'] as num).toInt(),
       paceConsistencyScore: (map['pace_consistency_score'] as num).toDouble(),
       reflectionNotes: map['reflection_notes'] as String?,
+      transcript: map['transcript'] as String?,
     );
   }
 }

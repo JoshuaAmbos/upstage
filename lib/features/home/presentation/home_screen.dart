@@ -12,6 +12,7 @@ import '../../profiles/presentation/providers/profile_providers.dart';
 import '../../profiles/presentation/widgets/profile_editor_sheet.dart';
 import '../../sessions/domain/rehearsal_session.dart';
 import '../../sessions/presentation/providers/session_providers.dart';
+import '../../sessions/presentation/widgets/session_detail_sheet.dart';
 import '../../settings/presentation/settings_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -740,25 +741,48 @@ class _HomeScreenBody extends ConsumerWidget {
           color: AppColors.paceRushRed,
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _formatSessionTimestamp(session.startTimestamp),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w500,
-                      color: colors.textPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+      child: InkWell(
+        onTap: () => showSessionDetailSheet(
+          context: context,
+          session: session,
+          profile: profile,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _formatSessionTimestamp(session.startTimestamp),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w500,
+                              color: colors.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (session.reflectionNotes != null &&
+                            session.reflectionNotes!.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.notes_rounded,
+                            size: 14,
+                            color: colors.textMuted,
+                          ),
+                        ],
+                      ],
                     ),
-                  ),
                   const SizedBox(height: 2),
                   Text(
                     '${session.formattedDuration} • ${session.paceConsistencyScore.round()}% in zone',
@@ -809,6 +833,7 @@ class _HomeScreenBody extends ConsumerWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -947,33 +972,54 @@ class _AllRunsSheet extends ConsumerWidget {
                     final wpmColor =
                         speedAccentColor(session.averageWpm, activeProfile);
 
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceLevel2,
+                    return Material(
+                      color: colors.surfaceLevel2,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
+                        onTap: () => showSessionDetailSheet(
+                          context: context,
+                          session: session,
+                          profile: activeProfile,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
                         children: [
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  formatTimestamp(session.startTimestamp),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: colors.textPrimary,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        formatTimestamp(session.startTimestamp),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.textPrimary,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (session.reflectionNotes != null &&
+                                        session.reflectionNotes!.isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      Icon(
+                                        Icons.notes_rounded,
+                                        size: 14,
+                                        color: colors.textMuted,
+                                      ),
                                     ],
-                                  ),
+                                  ],
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
@@ -1032,6 +1078,8 @@ class _AllRunsSheet extends ConsumerWidget {
                             },
                           ),
                         ],
+                      ),
+                        ),
                       ),
                     );
                   },

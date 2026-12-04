@@ -34,6 +34,16 @@ class SessionRepository {
     _ref.read(syncServiceProvider).scheduleSync();
   }
 
+  Future<void> updateReflectionNotes({
+    required String sessionId,
+    required String? reflectionNotes,
+  }) async {
+    final db = _ref.read(dbHelperProvider);
+    await db.updateSessionReflectionNotes(sessionId, reflectionNotes);
+    _ref.invalidate(activeProfileSessionsProvider);
+    _ref.read(syncServiceProvider).scheduleSync();
+  }
+
   Future<void> deleteSession(String sessionId) async {
     final db = _ref.read(dbHelperProvider);
     await db.deleteSession(sessionId);

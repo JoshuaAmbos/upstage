@@ -506,6 +506,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
 
   Future<RehearsalSession> persistCompletedSession({
     String? reflectionNotes,
+    String? transcript,
   }) async {
     final profile = state.profile;
     final stats = TelemetryCalculator.computeSessionStats(
@@ -520,6 +521,9 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     final startMs = _sessionStartedAt?.millisecondsSinceEpoch ??
         (nowMs - (state.elapsedSeconds * 1000));
 
+    final normalizedNotes = reflectionNotes?.trim();
+    final normalizedTranscript = transcript?.trim();
+
     final session = RehearsalSession(
       id: 'session_${nowMs}_${profile.id.hashCode.abs()}',
       profileId: profile.id,
@@ -529,7 +533,14 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
       averageWpm: stats.averageWpm,
       pauseCount: state.pauseCount,
       paceConsistencyScore: stats.paceConsistencyScore,
-      reflectionNotes: reflectionNotes,
+      reflectionNotes:
+          (normalizedNotes == null || normalizedNotes.isEmpty)
+              ? null
+              : normalizedNotes,
+      transcript:
+          (normalizedTranscript == null || normalizedTranscript.isEmpty)
+              ? null
+              : normalizedTranscript,
     );
 
     await ref.read(sessionRepositoryProvider).saveSession(

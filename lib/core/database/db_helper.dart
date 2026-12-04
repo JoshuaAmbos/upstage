@@ -56,6 +56,11 @@ class DbHelper {
       );
       await db.execute(DbTables.createPendingDeletes);
     }
+    if (oldVersion < 3) {
+      await db.execute(
+        'ALTER TABLE ${DbTables.rehearsalSessions} ADD COLUMN transcript TEXT;',
+      );
+    }
   }
 
   static Map<String, Object?> _withSyncPending(Map<String, Object?> map) {
@@ -384,6 +389,29 @@ class DbHelper {
       }
       await batch.commit(noResult: true);
     });
+  }
+
+  Future<void> updateSessionReflectionNotes(
+    String sessionId,
+    String? reflectionNotes,
+  ) async {
+    final normalized = reflectionNotes?.trim();
+    final value = (normalized == null || normalized.isEmpty) ? null : normalized;
+    final db = await _getDb();
+    if (db == null) {
+      _fallback.updateSessionReflectionNotes(sessionId, value);
+      return;
+    }
+    await db.update(
+      DbTables.rehearsalSessions,
+      {
+        'reflection_notes': value,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+        'sync_status': 'pending',
+      },
+      where: 'id = ?',
+      whereArgs: [sessionId],
+    );
   }
 
   Future<void> deleteSession(String sessionId) async {
@@ -749,6 +777,15 @@ class _FallbackMemoryStore {
           ),
         )
         .toList();
+  }
+
+  void updateSessionReflectionNotes(String sessionId, String? reflectionNotes) {
+    final existing = _sessions[sessionId];
+    if (existing == null) return;
+    _sessions[sessionId] = existing.copyWith(
+      reflectionNotes: reflectionNotes,
+      clearReflectionNotes: reflectionNotes == null,
+    );
   }
 
   void deleteSession(String sessionId) {

@@ -449,6 +449,10 @@ void main() {
       findsOneWidget,
     );
     await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Session Reflection'), findsOneWidget);
+    await tester.tap(find.text('Save Session'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
@@ -539,5 +543,124 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Session'), findsOneWidget);
     expect(find.text('LIVE TRANSCRIPT'), findsOneWidget);
+  });
+
+  testWidgets(
+      'SessionDetailSheet edits reflectionNotes after session ends and respects Show Session Transcript toggle',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    AppPrefsCache.resetForTesting();
+    SharedPreferences.setMockInitialValues({
+      AppPrefsKeys.speakerName: 'Josh',
+    });
+    final dbHelper = await _openTestSqliteDb();
+    addTearDown(() => dbHelper.close());
+
+    final gateway = _FakeSherpaGateway();
+    addTearDown(gateway.releaseResources);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dbHelperProvider.overrideWithValue(dbHelper),
+          speechCaptureGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const MainShell(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Record and save a session with a transcript and initial reflection note.
+    await tester.tap(find.byKey(HomeScreen.startPracticeButtonKey));
+    await tester.pumpAndSettle();
+
+    gateway.scriptedOutcomes
+      ..clear()
+      ..add(
+        const SherpaDecodeOutcome(
+          partialText: 'WE ARE EXCITED TO PRESENT OUR CAPSTONE DEFENSE TODAY',
+          isEndpoint: true,
+        ),
+      );
+    gateway.streamController.add(_pcmSamples(sampleAmplitude: 4200));
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.tap(find.byKey(HudScreen.stopButtonKey));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextFormField),
+      'Initial reflection note',
+    );
+    await tester.tap(find.text('Save Session'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Open session detail sheet: transcript is hidden by default (toggle OFF).
+    await tester.tap(find.text('135'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('REFLECTION NOTES'), findsOneWidget);
+    expect(find.text('Initial reflection note'), findsOneWidget);
+    expect(find.text('TRANSCRIPT'), findsNothing);
+
+    // Edit reflectionNotes after session ends.
+    await tester.enterText(
+      find.byType(TextFormField),
+      'Updated reflection note',
+    );
+    await tester.pump();
+    await tester.tap(find.text('Save Notes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Verify Settings toggle defaults to OFF, then enable it.
+    await tester.tap(find.byKey(HomeScreen.settingsButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final switchTile = tester.widget<SwitchListTile>(
+      find.byKey(SettingsScreen.showTranscriptSwitchKey),
+    );
+    expect(switchTile.value, isFalse);
+
+    await tester.ensureVisible(find.byKey(SettingsScreen.showTranscriptSwitchKey));
+    await tester.tap(find.byKey(SettingsScreen.showTranscriptSwitchKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Re-open session detail sheet: updated notes & transcript are both visible.
+    await tester.tap(find.text('135'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Updated reflection note'), findsOneWidget);
+    expect(find.text('TRANSCRIPT'), findsOneWidget);
+    final transcriptWidget = tester.widget<SelectableText>(
+      find.byType(SelectableText),
+    );
+    expect(
+      transcriptWidget.data,
+      'We are excited to present our capstone defense today',
+    );
   });
 }

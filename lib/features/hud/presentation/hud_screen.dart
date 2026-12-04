@@ -209,8 +209,11 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     }
 
     if (shouldSave) {
+      final reflectionNotes = await _showReflectionNotesSheet();
+      if (!mounted) return;
       await controller.persistCompletedSession(
-        reflectionNotes: telemetry.liveTranscript.isNotEmpty
+        reflectionNotes: reflectionNotes,
+        transcript: telemetry.liveTranscript.isNotEmpty
             ? telemetry.liveTranscript
             : null,
       );
@@ -284,6 +287,16 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
           ],
         );
       },
+    );
+  }
+
+  Future<String?> _showReflectionNotesSheet() {
+    return showModalBottomSheet<String?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _ReflectionNotesSheet(),
     );
   }
 
@@ -1108,6 +1121,160 @@ class _LiveMicWaveformIndicator extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReflectionNotesSheet extends StatefulWidget {
+  const _ReflectionNotesSheet();
+
+  @override
+  State<_ReflectionNotesSheet> createState() => _ReflectionNotesSheetState();
+}
+
+class _ReflectionNotesSheetState extends State<_ReflectionNotesSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _notesController = TextEditingController();
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? AppColors.darkLevel1 : AppColors.lightLevel1;
+    final borderColor =
+        isDark ? AppColors.darkButtonBorder : AppColors.lightButtonBorder;
+    final titleColor = isDark ? Colors.white : AppColors.textPrimaryLight;
+    final bodyColor = isDark ? AppColors.mutedSlateDark : AppColors.slate600;
+    final fieldFill = isDark ? AppColors.darkLevel0 : AppColors.lightLevel0;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: sheetBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: borderColor)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + bottomInset),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderColor,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Session Reflection',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  color: titleColor,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Add optional notes about your pacing, transitions, or areas to refine.',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.4,
+                  color: bodyColor,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _notesController,
+                maxLines: 4,
+                minLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                style: TextStyle(color: titleColor, fontSize: 14.5),
+                decoration: InputDecoration(
+                  hintText: 'How did this rehearsal feel? (Optional)',
+                  hintStyle: TextStyle(color: bodyColor.withValues(alpha: 0.7)),
+                  filled: true,
+                  fillColor: fieldFill,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: borderColor),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: borderColor),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: AppColors.brandPrimary,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(null),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: bodyColor,
+                        side: BorderSide(color: borderColor),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Skip',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        final trimmed = _notesController.text.trim();
+                        Navigator.of(context).pop(
+                          trimmed.isEmpty ? null : trimmed,
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.brandPrimary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Save Session',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

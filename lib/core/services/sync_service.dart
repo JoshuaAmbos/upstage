@@ -168,6 +168,7 @@ class SyncService {
             'pause_count': s.pauseCount,
             'pace_consistency_score': s.paceConsistencyScore,
             'reflection_notes': s.reflectionNotes,
+            'transcript': s.transcript,
             'updated_at': nowIso,
             'deleted_at': null,
           },
