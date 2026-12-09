@@ -156,14 +156,23 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _LegendDot(color: colors.paceSlow, label: 'Slow'),
-              const SizedBox(width: 10),
-              _LegendDot(color: colors.paceTarget, label: 'In Zone'),
-              const SizedBox(width: 10),
-              _LegendDot(color: colors.paceRush, label: 'Rush'),
-              const Spacer(),
-              if (selectedPoint != null)
+              Expanded(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _LegendDot(color: colors.paceSlow, label: 'Slow'),
+                    _LegendDot(color: colors.paceTarget, label: 'In Zone'),
+                    _LegendDot(color: colors.paceRush, label: 'Rush'),
+                    _LegendDot(color: colors.brandPrimary, label: 'Pause'),
+                  ],
+                ),
+              ),
+              if (selectedPoint != null) ...[
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -186,6 +195,7 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -501,14 +511,22 @@ class _PacingTimelinePainter extends CustomPainter {
       canvas.drawLine(p1, p2, linePaint);
     }
 
-    // 6. Pause event markers on baseline
-    final pausePaint = Paint()
-      ..color = colors.textMuted.withValues(alpha: 0.8)
+    // 6. Pause event markers (subtle vertical guide + baseline dot)
+    final pauseLinePaint = Paint()
+      ..color = colors.brandPrimary.withValues(alpha: 0.25)
+      ..strokeWidth = 1.2;
+    final pauseDotPaint = Paint()
+      ..color = colors.brandPrimary
       ..style = PaintingStyle.fill;
     for (int i = 0; i < points.length; i++) {
       if (!points[i].isPauseEvent) continue;
       final px = xForIndex(i);
-      canvas.drawCircle(Offset(px, plotBottom - 3), 2.5, pausePaint);
+      canvas.drawLine(
+        Offset(px, topPad),
+        Offset(px, plotBottom),
+        pauseLinePaint,
+      );
+      canvas.drawCircle(Offset(px, plotBottom - 3), 3.2, pauseDotPaint);
     }
 
     // 7. X-axis time labels

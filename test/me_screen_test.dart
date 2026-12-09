@@ -2,6 +2,7 @@ import 'package:cce106_upstage/core/database/db_helper.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
+import 'package:cce106_upstage/core/widgets/paywall_sheet.dart';
 import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
@@ -129,8 +130,16 @@ void main() {
     expect(find.text('Microphone Calibration'), findsNothing);
     expect(find.text('Local Offline Storage'), findsNothing);
 
+    // Tapping Dark Stage HUD Mode while Free opens the Pro paywall; activating
+    // Pro preview unlocks and enables Dark Stage HUD Mode while Settings stays Light.
     await tester.tap(find.byKey(SettingsScreen.darkStageHudSwitchKey));
     await tester.pumpAndSettle();
+    expect(find.text('Unlock Dark Stage HUD'), findsOneWidget);
+
+    await tester.tap(find.byKey(PaywallSheet.activateProButtonKey));
+    await tester.pumpAndSettle();
+    expect(AppPrefsCache.isPro, isTrue);
+    expect(AppPrefsCache.darkStageHudMode, isTrue);
 
     // App theme remains Light while Dark Stage HUD Mode is ON.
     final settingsScaffold =
@@ -144,6 +153,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
+    AppPrefsCache.isPro = true;
     AppPrefsCache.darkStageHudMode = true;
 
     await tester.pumpWidget(

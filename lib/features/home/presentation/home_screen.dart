@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_assets.dart';
 import '../../../core/models/target_profile.dart';
 import '../../../core/providers/app_preferences_provider.dart';
+import '../../../core/providers/plan_provider.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/paywall_sheet.dart';
+import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/pulsing_hero_fab.dart';
 import '../../hud/presentation/hud_screen.dart';
 import '../../profiles/domain/speech_profile.dart';
@@ -936,9 +939,12 @@ class _AllRunsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final isPro = ref.watch(isProProvider);
     final sessions =
         ref.watch(activeProfileSessionsProvider).value ?? const [];
     final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.78;
+    final bool hasLockedRuns =
+        !isPro && sessions.length > PlanLimits.maxFreeVisibleSessions;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxSheetHeight),
@@ -980,13 +986,36 @@ class _AllRunsSheet extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      '${sessions.length} ${sessions.length == 1 ? 'run' : 'runs'} recorded',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colors.textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            hasLockedRuns
+                                ? '${PlanLimits.maxFreeVisibleSessions} of ${sessions.length} runs unlocked on Free'
+                                : '${sessions.length} ${sessions.length == 1 ? 'run' : 'runs'} recorded',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colors.textMuted,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        if (hasLockedRuns) ...[
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () => showPaywallSheet(
+                              context,
+                              feature: ProFeature.unlimitedSessions,
+                            ),
+                            child: const ProBadge(
+                              label: 'GO PRO',
+                              showIcon: true,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
@@ -999,6 +1028,8 @@ class _AllRunsSheet extends ConsumerWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final session = sessions[index];
+                    final isLocked = !isPro &&
+                        index >= PlanLimits.maxFreeVisibleSessions;
                     final wpmColor =
                         speedAccentColor(session.averageWpm, activeProfile);
 
@@ -1007,108 +1038,135 @@ class _AllRunsSheet extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(14),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                        onTap: () => showSessionDetailSheet(
-                          context: context,
-                          session: session,
-                          profile: activeProfile,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                        onTap: () {
+                          if (isLocked) {
+                            showPaywallSheet(
+                              context,
+                              feature: ProFeature.unlimitedSessions,
+                            );
+                            return;
+                          }
+                          showSessionDetailSheet(
+                            context: context,
+                            session: session,
+                            profile: activeProfile,
+                          );
+                        },
+                        child: Opacity(
+                          opacity: isLocked ? 0.68 : 1.0,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        formatTimestamp(session.startTimestamp),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              formatTimestamp(
+                                                session.startTimestamp,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: colors.textPrimary,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          if (session.reflectionNotes != null &&
+                                              session.reflectionNotes!
+                                                  .isNotEmpty) ...[
+                                            const SizedBox(width: 6),
+                                            Icon(
+                                              Icons.notes_rounded,
+                                              size: 14,
+                                              color: colors.textMuted,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${session.formattedDuration} • ${session.pauseCount} ${session.pauseCount == 1 ? 'pause' : 'pauses'} • ${session.paceConsistencyScore.round()}% in zone',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: colors.textPrimary,
+                                          fontSize: 12,
+                                          color: colors.textMuted,
                                           fontFeatures: const [
                                             FontFeature.tabularFigures(),
                                           ],
                                         ),
                                       ),
-                                    ),
-                                    if (session.reflectionNotes != null &&
-                                        session.reflectionNotes!.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Icon(
-                                        Icons.notes_rounded,
-                                        size: 14,
-                                        color: colors.textMuted,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${session.formattedDuration} • ${session.pauseCount} ${session.pauseCount == 1 ? 'pause' : 'pauses'} • ${session.paceConsistencyScore.round()}% in zone',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colors.textMuted,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                                if (isLocked) ...[
+                                  const ProBadge(),
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    Icons.lock_outline_rounded,
+                                    size: 17,
+                                    color: colors.textMuted,
+                                  ),
+                                ] else ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: wpmColor.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${session.averageWpm.round()} WPM',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: wpmColor,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey('delete_session_${session.id}'),
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                      color: colors.textMuted,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Delete session',
+                                    onPressed: () async {
+                                      final confirmed =
+                                          await confirmDelete(context);
+                                      if (confirmed) {
+                                        await ref
+                                            .read(sessionRepositoryProvider)
+                                            .deleteSession(session.id);
+                                      }
+                                    },
+                                  ),
+                                ],
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: wpmColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '${session.averageWpm.round()} WPM',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: wpmColor,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            key: ValueKey('delete_session_${session.id}'),
-                            icon: Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                              color: colors.textMuted,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Delete session',
-                            onPressed: () async {
-                              final confirmed = await confirmDelete(context);
-                              if (confirmed) {
-                                await ref
-                                    .read(sessionRepositoryProvider)
-                                    .deleteSession(session.id);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
                         ),
                       ),
                     );
@@ -1137,8 +1195,11 @@ class ProfileSwitcherSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final isPro = ref.watch(isProProvider);
     final profilesAsync = ref.watch(profilesListProvider);
     final profiles = profilesAsync.value ?? const <SpeechProfile>[];
+    final bool isAtFreeLimit =
+        !isPro && profiles.length >= PlanLimits.maxFreeProfiles;
     final existingTitles =
         profiles.map((p) => p.title.trim().toLowerCase()).toSet();
     final availablePresets = TargetProfile.presets
@@ -1190,10 +1251,21 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                       onPressed: () async {
                         final navigator = Navigator.of(context);
                         navigator.pop();
+                        if (isAtFreeLimit) {
+                          final unlocked = await showPaywallSheet(
+                            navigator.context,
+                            feature: ProFeature.unlimitedProfiles,
+                          );
+                          if (!unlocked || !navigator.mounted) return;
+                        }
+                        if (!navigator.mounted) return;
                         await showProfileEditorSheet(navigator.context);
                       },
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('New Custom'),
+                      icon: Icon(
+                        isAtFreeLimit ? Icons.lock_outline_rounded : Icons.add_rounded,
+                        size: 17,
+                      ),
+                      label: Text(isAtFreeLimit ? 'Pro Custom' : 'New Custom'),
                     ),
                   ],
                 ),
@@ -1288,10 +1360,14 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                       return ActionChip(
                         backgroundColor: colors.surfaceLevel2,
                         side: BorderSide.none,
-                        avatar: const Icon(
-                          Icons.add_rounded,
+                        avatar: Icon(
+                          isAtFreeLimit
+                              ? Icons.lock_outline_rounded
+                              : Icons.add_rounded,
                           size: 16,
-                          color: AppColors.brandPrimary,
+                          color: isAtFreeLimit
+                              ? colors.textMuted
+                              : AppColors.brandPrimary,
                         ),
                         label: Text(
                           preset.title,
@@ -1302,6 +1378,13 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                           ),
                         ),
                         onPressed: () async {
+                          if (isAtFreeLimit) {
+                            final unlocked = await showPaywallSheet(
+                              context,
+                              feature: ProFeature.unlimitedProfiles,
+                            );
+                            if (!unlocked || !context.mounted) return;
+                          }
                           await ref
                               .read(activeProfileProvider.notifier)
                               .createProfile(preset, setActive: true);

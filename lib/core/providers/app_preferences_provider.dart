@@ -13,6 +13,7 @@ class AppPrefsKeys {
   static const String scheduledAutoSync = 'upstage_scheduled_auto_sync';
   static const String showTranscriptInSessions =
       'upstage_show_transcript_in_sessions';
+  static const String isPro = 'upstage_is_pro';
 }
 
 class AppPrefsCache {
@@ -24,6 +25,7 @@ class AppPrefsCache {
   static bool prefsSyncPending = false;
   static bool scheduledAutoSync = true;
   static bool showTranscriptInSessions = false;
+  static bool isPro = false;
 
   static Future<void> preload() async {
     try {
@@ -40,6 +42,7 @@ class AppPrefsCache {
           prefs.getBool(AppPrefsKeys.scheduledAutoSync) ?? true;
       showTranscriptInSessions =
           prefs.getBool(AppPrefsKeys.showTranscriptInSessions) ?? false;
+      isPro = prefs.getBool(AppPrefsKeys.isPro) ?? false;
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
       if (rawTheme != null) {
         themeMode = switch (rawTheme) {
@@ -60,6 +63,7 @@ class AppPrefsCache {
     prefsSyncPending = false;
     scheduledAutoSync = true;
     showTranscriptInSessions = false;
+    isPro = false;
   }
 }
 

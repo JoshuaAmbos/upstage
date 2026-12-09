@@ -4,14 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/auth_provider.dart';
+import '../../../core/providers/plan_provider.dart';
 import '../../../core/services/sync_service.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/paywall_sheet.dart';
+import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/supabase_auth_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   static const Key darkStageHudSwitchKey = Key('settings_dark_stage_hud_switch');
   static const Key showTranscriptSwitchKey =
       Key('settings_show_transcript_switch');
+  static const Key freePlanOptionKey = Key('settings_free_plan_option');
+  static const Key proPlanOptionKey = Key('settings_pro_plan_option');
+  static const Key previewPaywallButtonKey =
+      Key('settings_preview_paywall_button');
 
   const SettingsScreen({super.key});
 
@@ -169,6 +176,7 @@ class _SettingsScreenBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final isPro = ref.watch(isProProvider);
     final currentTheme = ref.watch(themeModeProvider);
     final darkStageHud = ref.watch(darkStageHudModeProvider);
     final showTranscriptInSessions =
@@ -204,6 +212,21 @@ class _SettingsScreenBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const _SettingsSectionLabel('PLAN (PROTOTYPE)'),
+              const SizedBox(height: 10),
+              _PlanPrototypeCard(
+                isPro: isPro,
+                onSelectPlan: (pro) async {
+                  if (pro == isPro) return;
+                  HapticFeedback.selectionClick();
+                  await ref.read(isProProvider.notifier).setPro(pro);
+                },
+                onPreviewPaywall: () async {
+                  HapticFeedback.selectionClick();
+                  await showPaywallSheet(context);
+                },
+              ),
+              const SizedBox(height: 24),
               const _SettingsSectionLabel('APPEARANCE'),
               const SizedBox(height: 10),
               _SettingsSectionCard(
@@ -262,15 +285,25 @@ class _SettingsScreenBody extends ConsumerWidget {
                       horizontal: 16,
                       vertical: 4,
                     ),
-                    value: darkStageHud,
+                    value: isPro && darkStageHud,
                     activeTrackColor: colors.brandPrimary,
-                    title: Text(
-                      'Dark Stage HUD Mode',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textHeading,
-                      ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Dark Stage HUD Mode',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textHeading,
+                            ),
+                          ),
+                        ),
+                        if (!isPro) ...[
+                          const SizedBox(width: 8),
+                          const ProBadge(),
+                        ],
+                      ],
                     ),
                     subtitle: Text(
                       'Low-glare OLED dark theme for Live Sessions',
@@ -279,8 +312,20 @@ class _SettingsScreenBody extends ConsumerWidget {
                         color: colors.textMuted,
                       ),
                     ),
-                    onChanged: (enabled) {
+                    onChanged: (enabled) async {
                       HapticFeedback.selectionClick();
+                      if (!isPro) {
+                        final unlocked = await showPaywallSheet(
+                          context,
+                          feature: ProFeature.darkStageHud,
+                        );
+                        if (unlocked) {
+                          await ref
+                              .read(darkStageHudModeProvider.notifier)
+                              .setEnabled(true);
+                        }
+                        return;
+                      }
                       ref
                           .read(darkStageHudModeProvider.notifier)
                           .setEnabled(enabled);
@@ -320,13 +365,26 @@ class _SettingsScreenBody extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 24),
-              const _SettingsSectionLabel('ACCOUNT & BACKUP'),
+              Row(
+                children: [
+                  const _SettingsSectionLabel('ACCOUNT & BACKUP'),
+                  if (!isPro) ...[
+                    const SizedBox(width: 8),
+                    const ProBadge(),
+                  ],
+                ],
+              ),
               const SizedBox(height: 10),
               _AccountBackupCard(
+                isPro: isPro,
                 isConfigured: supabaseClient != null,
                 user: currentUser,
                 isSyncing: isSyncing,
                 scheduledAutoSync: scheduledAutoSync,
+                onUpgrade: () {
+                  HapticFeedback.selectionClick();
+                  showPaywallSheet(context, feature: ProFeature.cloudSync);
+                },
                 onToggleScheduledSync: (enabled) => ref
                     .read(scheduledAutoSyncProvider.notifier)
                     .setEnabled(enabled),
@@ -491,10 +549,12 @@ class _SettingsCardDivider extends StatelessWidget {
 }
 
 class _AccountBackupCard extends StatelessWidget {
+  final bool isPro;
   final bool isConfigured;
   final User? user;
   final bool isSyncing;
   final bool scheduledAutoSync;
+  final VoidCallback onUpgrade;
   final ValueChanged<bool> onToggleScheduledSync;
   final VoidCallback onConnectGuest;
   final VoidCallback onSyncNow;
@@ -503,10 +563,12 @@ class _AccountBackupCard extends StatelessWidget {
   final VoidCallback onSignOut;
 
   const _AccountBackupCard({
+    required this.isPro,
     required this.isConfigured,
     required this.user,
     required this.isSyncing,
     required this.scheduledAutoSync,
+    required this.onUpgrade,
     required this.onToggleScheduledSync,
     required this.onConnectGuest,
     required this.onSyncNow,
@@ -586,115 +648,155 @@ class _AccountBackupCard extends StatelessWidget {
             ),
           ),
         ),
-        if (isConfigured && user == null) ...[
+        if (!isPro) ...[
           const _SettingsCardDivider(),
           ListTile(
-            onTap: onConnectGuest,
-            leading: Icon(Icons.cloud_done_outlined, color: colors.brandPrimary),
+            onTap: onUpgrade,
+            leading: Icon(Icons.cloud_sync_rounded, color: colors.brandPrimary),
             title: Text(
-              'Connect Guest Backup',
+              'Unlock Cloud Backup & Sync',
               style: TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w600,
                 color: colors.brandPrimary,
-              ),
-            ),
-          ),
-        ],
-        if (isConfigured && user != null) ...[
-          const _SettingsCardDivider(),
-          ListTile(
-            onTap: isSyncing ? null : onSyncNow,
-            leading: isSyncing
-                ? SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colors.brandPrimary,
-                    ),
-                  )
-                : Icon(Icons.sync_rounded, color: colors.brandPrimary),
-            title: Text(
-              isSyncing ? 'Syncing...' : 'Sync Now',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: colors.brandPrimary,
-              ),
-            ),
-          ),
-        ],
-        if (isConfigured && user != null && user!.isAnonymous) ...[
-          const _SettingsCardDivider(),
-          ListTile(
-            onTap: onLinkEmail,
-            leading: Icon(
-              Icons.person_add_alt_1_outlined,
-              color: colors.brandPrimary,
-            ),
-            title: Text(
-              'Link Email & Password',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: colors.brandPrimary,
-              ),
-            ),
-          ),
-          const _SettingsCardDivider(),
-          ListTile(
-            onTap: onSignIn,
-            leading: Icon(Icons.login_rounded, color: colors.textHeading),
-            title: Text(
-              'Sign In to Existing Account',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: colors.textHeading,
-              ),
-            ),
-          ),
-        ],
-        if (isConfigured && user != null && !user!.isAnonymous) ...[
-          const _SettingsCardDivider(),
-          SwitchListTile.adaptive(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 2,
-            ),
-            value: scheduledAutoSync,
-            onChanged: onToggleScheduledSync,
-            activeTrackColor: colors.brandPrimary,
-            title: Text(
-              'Scheduled Auto-Sync',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: colors.textHeading,
               ),
             ),
             subtitle: Text(
-              'Every 5 min and on app resume when online',
+              'Sync profiles and sessions across devices with Pro',
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 12,
                 color: colors.textMuted,
               ),
             ),
+            trailing: const ProBadge(),
           ),
-          const _SettingsCardDivider(),
-          ListTile(
-            onTap: onSignOut,
-            leading: Icon(Icons.logout_rounded, color: colors.textMuted),
-            title: Text(
-              'Sign Out',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: colors.textHeading,
+          if (isConfigured && user != null && !user!.isAnonymous) ...[
+            const _SettingsCardDivider(),
+            ListTile(
+              onTap: onSignOut,
+              leading: Icon(Icons.logout_rounded, color: colors.textMuted),
+              title: Text(
+                'Sign Out',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textHeading,
+                ),
               ),
             ),
-          ),
+          ],
+        ] else ...[
+          if (isConfigured && user == null) ...[
+            const _SettingsCardDivider(),
+            ListTile(
+              onTap: onConnectGuest,
+              leading:
+                  Icon(Icons.cloud_done_outlined, color: colors.brandPrimary),
+              title: Text(
+                'Connect Guest Backup',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.brandPrimary,
+                ),
+              ),
+            ),
+          ],
+          if (isConfigured && user != null) ...[
+            const _SettingsCardDivider(),
+            ListTile(
+              onTap: isSyncing ? null : onSyncNow,
+              leading: isSyncing
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.brandPrimary,
+                      ),
+                    )
+                  : Icon(Icons.sync_rounded, color: colors.brandPrimary),
+              title: Text(
+                isSyncing ? 'Syncing...' : 'Sync Now',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.brandPrimary,
+                ),
+              ),
+            ),
+          ],
+          if (isConfigured && user != null && user!.isAnonymous) ...[
+            const _SettingsCardDivider(),
+            ListTile(
+              onTap: onLinkEmail,
+              leading: Icon(
+                Icons.person_add_alt_1_outlined,
+                color: colors.brandPrimary,
+              ),
+              title: Text(
+                'Link Email & Password',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.brandPrimary,
+                ),
+              ),
+            ),
+            const _SettingsCardDivider(),
+            ListTile(
+              onTap: onSignIn,
+              leading: Icon(Icons.login_rounded, color: colors.textHeading),
+              title: Text(
+                'Sign In to Existing Account',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textHeading,
+                ),
+              ),
+            ),
+          ],
+          if (isConfigured && user != null && !user!.isAnonymous) ...[
+            const _SettingsCardDivider(),
+            SwitchListTile.adaptive(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              value: scheduledAutoSync,
+              onChanged: onToggleScheduledSync,
+              activeTrackColor: colors.brandPrimary,
+              title: Text(
+                'Scheduled Auto-Sync',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textHeading,
+                ),
+              ),
+              subtitle: Text(
+                'Every 5 min and on app resume when online',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: colors.textMuted,
+                ),
+              ),
+            ),
+            const _SettingsCardDivider(),
+            ListTile(
+              onTap: onSignOut,
+              leading: Icon(Icons.logout_rounded, color: colors.textMuted),
+              title: Text(
+                'Sign Out',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textHeading,
+                ),
+              ),
+            ),
+          ],
         ],
       ],
     );
@@ -755,6 +857,225 @@ class _ThemeModeOption extends StatelessWidget {
                       color:
                           isSelected ? colors.brandPrimary : colors.textPrimary,
                     ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanPrototypeCard extends StatelessWidget {
+  final bool isPro;
+  final ValueChanged<bool> onSelectPlan;
+  final VoidCallback onPreviewPaywall;
+
+  const _PlanPrototypeCard({
+    required this.isPro,
+    required this.onSelectPlan,
+    required this.onPreviewPaywall,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final badgeColor =
+        isPro ? AppColors.paceTargetGreen : colors.textMuted;
+
+    return _SettingsSectionCard(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isPro
+                          ? colors.brandPrimary.withValues(alpha: 0.14)
+                          : colors.surfaceLevel2,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(
+                      isPro
+                          ? Icons.workspace_premium_rounded
+                          : Icons.layers_outlined,
+                      size: 20,
+                      color: isPro ? colors.brandPrimary : colors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isPro ? 'Upstage Pro' : 'Upstage Free',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textHeading,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isPro
+                              ? 'Unlimited profiles, history, Dark Stage HUD & sync'
+                              : '2 profiles • 5 recent runs • Local storage',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ProBadge(
+                    label: isPro ? 'PRO' : 'FREE',
+                    color: badgeColor,
+                    showIcon: isPro,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  _PlanModeOption(
+                    optionKey: SettingsScreen.freePlanOptionKey,
+                    label: 'Free Version',
+                    caption: 'Standard limits',
+                    icon: Icons.person_outline_rounded,
+                    isSelected: !isPro,
+                    onTap: () => onSelectPlan(false),
+                  ),
+                  const SizedBox(width: 10),
+                  _PlanModeOption(
+                    optionKey: SettingsScreen.proPlanOptionKey,
+                    label: 'Pro Version',
+                    caption: 'All features',
+                    icon: Icons.workspace_premium_rounded,
+                    isSelected: isPro,
+                    onTap: () => onSelectPlan(true),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const _SettingsCardDivider(),
+        ListTile(
+          key: SettingsScreen.previewPaywallButtonKey,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 2,
+          ),
+          onTap: onPreviewPaywall,
+          leading: Icon(
+            Icons.auto_awesome_outlined,
+            size: 20,
+            color: colors.brandPrimary,
+          ),
+          title: Text(
+            isPro ? 'View Pro Benefits Sheet' : 'Preview Upgrade Sheet',
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+              color: colors.brandPrimary,
+            ),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: colors.textMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlanModeOption extends StatelessWidget {
+  final Key optionKey;
+  final String label;
+  final String caption;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _PlanModeOption({
+    required this.optionKey,
+    required this.label,
+    required this.caption,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: optionKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? colors.brandPrimary.withValues(alpha: 0.14)
+                  : colors.surfaceLevel2,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isSelected ? colors.brandPrimary : colors.inputBorder,
+                width: isSelected ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 18,
+                  color: isSelected ? colors.brandPrimary : colors.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w600,
+                          color: isSelected
+                              ? colors.brandPrimary
+                              : colors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

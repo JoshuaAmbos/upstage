@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_preferences_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/plan_provider.dart';
 import 'sync_service.dart';
 
 const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
@@ -46,16 +47,24 @@ class AutoSyncService {
       }
     });
 
+    _ref.listen(isProProvider, (_, next) {
+      _configureForUser();
+      if (next) {
+        unawaited(syncIfLinkedAndOnline());
+      }
+    });
+
     _ref.listen(themeModeProvider, (_, _) => _schedulePrefsSync());
     _ref.listen(darkStageHudModeProvider, (_, _) => _schedulePrefsSync());
     _ref.listen(speakerNameProvider, (_, _) => _schedulePrefsSync());
   }
 
   bool get _isLinkedAndConfigured {
+    final isPro = _ref.read(isProProvider);
     final client = _ref.read(supabaseClientProvider);
     final user = _ref.read(currentUserProvider);
     final enabled = _ref.read(scheduledAutoSyncProvider);
-    return enabled && client != null && user != null && !user.isAnonymous;
+    return isPro && enabled && client != null && user != null && !user.isAnonymous;
   }
 
   void _configureForUser() {

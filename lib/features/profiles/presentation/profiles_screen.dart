@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_assets.dart';
 import '../../../core/providers/app_preferences_provider.dart';
+import '../../../core/providers/plan_provider.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/paywall_sheet.dart';
+import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/pulsing_hero_fab.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../domain/speech_profile.dart';
@@ -27,8 +30,18 @@ class ProfilesScreen extends StatelessWidget {
 class _ProfilesScreenBody extends ConsumerWidget {
   const _ProfilesScreenBody();
 
-  Future<void> _openCreateSheet(BuildContext context) async {
+  Future<void> _openCreateSheet(
+    BuildContext context, {
+    required bool isAtFreeLimit,
+  }) async {
     HapticFeedback.selectionClick();
+    if (isAtFreeLimit) {
+      final unlocked = await showPaywallSheet(
+        context,
+        feature: ProFeature.unlimitedProfiles,
+      );
+      if (!unlocked || !context.mounted) return;
+    }
     final created = await showProfileEditorSheet(context);
     if (created != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -62,9 +75,17 @@ class _ProfilesScreenBody extends ConsumerWidget {
   Future<void> _duplicateProfile(
     BuildContext context,
     WidgetRef ref,
-    SpeechProfile profile,
-  ) async {
+    SpeechProfile profile, {
+    required bool isAtFreeLimit,
+  }) async {
     HapticFeedback.selectionClick();
+    if (isAtFreeLimit) {
+      final unlocked = await showPaywallSheet(
+        context,
+        feature: ProFeature.unlimitedProfiles,
+      );
+      if (!unlocked || !context.mounted) return;
+    }
     final copy = await ref
         .read(activeProfileProvider.notifier)
         .duplicateProfile(profile);
@@ -157,11 +178,14 @@ class _ProfilesScreenBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final isPro = ref.watch(isProProvider);
     final profilesAsync = ref.watch(profilesListProvider);
     final activeAsync = ref.watch(activeProfileProvider);
     final countsAsync = ref.watch(profileSessionCountsProvider);
 
     final profiles = profilesAsync.value ?? const <SpeechProfile>[];
+    final bool isAtFreeLimit =
+        !isPro && profiles.length >= PlanLimits.maxFreeProfiles;
     final SpeechProfile activeProfile = activeAsync.value ??
         (profiles.isNotEmpty
             ? profiles.firstWhere(
@@ -247,6 +271,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 context: context,
                 colors: colors,
                 activeProfile: activeProfile,
+                isAtFreeLimit: isAtFreeLimit,
               ),
               const SizedBox(height: 14),
               _buildCalibrationCard(
@@ -256,35 +281,60 @@ class _ProfilesScreenBody extends ConsumerWidget {
               const SizedBox(height: 20),
               Row(
                 children: [
-                  Text(
-                    'Saved Profiles',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.3,
-                      color: colors.textHeading,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Saved Profiles',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: -0.3,
+                              color: colors.textHeading,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.brandPrimary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isPro
+                                ? '${profiles.length}'
+                                : '${profiles.length}/${PlanLimits.maxFreeProfiles}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.brandPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.brandPrimary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '${profiles.length}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: colors.brandPrimary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                  if (isAtFreeLimit) ...[
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () => showPaywallSheet(
+                        context,
+                        feature: ProFeature.unlimitedProfiles,
+                      ),
+                      child: const ProBadge(
+                        label: 'GO PRO',
+                        showIcon: true,
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),
@@ -301,6 +351,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                   profiles: profiles,
                   sessionCounts: sessionCounts,
                   canDeleteProfiles: canDeleteProfiles,
+                  isAtFreeLimit: isAtFreeLimit,
                 ),
             ],
           ),
@@ -313,6 +364,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
     required BuildContext context,
     required UpstageColors colors,
     required SpeechProfile activeProfile,
+    required bool isAtFreeLimit,
   }) {
     return Stack(
       clipBehavior: Clip.none,
@@ -402,7 +454,8 @@ class _ProfilesScreenBody extends ConsumerWidget {
             icon: Icons.add_rounded,
             tooltip: 'New Profile',
             ringBorderColor: colors.surfaceLevel0,
-            onPressed: () => _openCreateSheet(context),
+            onPressed: () =>
+                _openCreateSheet(context, isAtFreeLimit: isAtFreeLimit),
           ),
         ),
       ],
@@ -455,6 +508,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
     required List<SpeechProfile> profiles,
     required Map<String, int> sessionCounts,
     required bool canDeleteProfiles,
+    required bool isAtFreeLimit,
   }) {
     return Material(
       color: colors.surfaceLevel1,
@@ -474,8 +528,12 @@ class _ProfilesScreenBody extends ConsumerWidget {
                     .setActiveProfile(profiles[i].id);
               },
               onEdit: () => _openEditSheet(context, profiles[i]),
-              onDuplicate: () =>
-                  _duplicateProfile(context, ref, profiles[i]),
+              onDuplicate: () => _duplicateProfile(
+                context,
+                ref,
+                profiles[i],
+                isAtFreeLimit: isAtFreeLimit,
+              ),
               onDelete: () => _confirmAndDeleteProfile(
                 context: context,
                 ref: ref,

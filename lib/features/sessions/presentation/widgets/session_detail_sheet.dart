@@ -4,7 +4,9 @@ import '../../../../core/providers/app_preferences_provider.dart';
 import '../../../../core/theme/hud_colors.dart';
 import '../../../profiles/domain/speech_profile.dart';
 import '../../domain/rehearsal_session.dart';
+import '../../domain/session_coaching_analyzer.dart';
 import '../providers/session_providers.dart';
+import 'coaching_takeaways_card.dart';
 import 'pacing_timeline_card.dart';
 
 Future<void> showSessionDetailSheet({
@@ -98,56 +100,70 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
       ),
       child: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(24, 14, 24, 24 + bottomInset),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: colors.inputBorder,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.profile.title,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: colors.textHeading,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.session.startLabel,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: colors.textMuted,
-                          ),
-                        ),
-                      ],
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: colors.inputBorder,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
                     ),
                   ),
-                  IconButton(
-                    icon: Icon(Icons.close_rounded, color: colors.textMuted),
-                    onPressed: () => Navigator.of(context).pop(),
-                    tooltip: 'Close',
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.profile.title,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: colors.textHeading,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.session.startLabel,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: colors.textMuted),
+                        onPressed: () => Navigator.of(context).pop(),
+                        tooltip: 'Close',
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 16),
                 ],
               ),
-              const SizedBox(height: 16),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(24, 0, 24, 24 + bottomInset),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -229,6 +245,24 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                   points: points,
                   profile: widget.profile,
                   durationSeconds: widget.session.actualDurationSeconds,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'COACHING TAKEAWAYS',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.9,
+                  color: colors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              CoachingTakeawaysCard(
+                report: SessionCoachingAnalyzer.analyze(
+                  session: widget.session,
+                  profile: widget.profile,
+                  points: telemetryAsync.value ?? const [],
                 ),
               ),
               const SizedBox(height: 20),
@@ -342,8 +376,11 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
           ),
         ),
       ),
-    );
-  }
+    ],
+  ),
+),
+);
+}
 }
 
 class _MetricItem extends StatelessWidget {

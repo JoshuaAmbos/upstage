@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/target_profile.dart';
 import '../../../core/providers/app_preferences_provider.dart';
+import '../../../core/providers/plan_provider.dart';
 import '../../../core/theme/hud_colors.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../domain/telemetry_calculator.dart';
@@ -313,7 +314,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     );
 
     final telemetry = ref.watch(telemetryEngineProvider);
-    final darkStageHud = ref.watch(darkStageHudModeProvider);
+    final darkStageHud = ref.watch(effectiveDarkStageHudProvider);
     final isDark =
         darkStageHud || Theme.of(context).brightness == Brightness.dark;
 

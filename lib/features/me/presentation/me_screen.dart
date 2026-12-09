@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/auth_provider.dart';
+import '../../../core/providers/plan_provider.dart';
 import '../../../core/services/sync_service.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/paywall_sheet.dart';
+import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/supabase_auth_dialog.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../../profiles/presentation/providers/profile_providers.dart';
@@ -63,6 +66,7 @@ class _MeScreenBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final isPro = ref.watch(isProProvider);
     final speakerAsync = ref.watch(speakerNameProvider);
     final supabaseClient = ref.watch(supabaseClientProvider);
     final currentUser = ref.watch(currentUserProvider);
@@ -148,12 +152,14 @@ class _MeScreenBody extends ConsumerWidget {
                         (currentUser.email?.isNotEmpty ?? false)
                     ? currentUser.email!
                     : 'Local Speaker Profile',
+                isPro: isPro,
               ),
               const SizedBox(height: 16),
               _buildAccountCard(
                 context: context,
                 ref: ref,
                 colors: colors,
+                isPro: isPro,
                 isConfigured: supabaseClient != null,
                 user: currentUser,
                 isSyncing: isSyncing,
@@ -179,6 +185,7 @@ class _MeScreenBody extends ConsumerWidget {
     required String speakerName,
     required String initial,
     required String subtitle,
+    required bool isPro,
   }) {
     return Container(
       width: double.infinity,
@@ -231,6 +238,51 @@ class _MeScreenBody extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(width: 10),
+          InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              if (isPro) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                );
+              } else {
+                showPaywallSheet(context);
+              }
+            },
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: isPro ? 0.24 : 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isPro) ...[
+                    const Icon(
+                      Icons.workspace_premium_rounded,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(
+                    isPro ? 'PRO' : 'FREE',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -240,6 +292,7 @@ class _MeScreenBody extends ConsumerWidget {
     required BuildContext context,
     required WidgetRef ref,
     required UpstageColors colors,
+    required bool isPro,
     required bool isConfigured,
     required User? user,
     required bool isSyncing,
@@ -250,7 +303,14 @@ class _MeScreenBody extends ConsumerWidget {
     final String primaryLabel;
     final IconData primaryIcon;
 
-    if (!isConfigured) {
+    if (!isPro && isConfigured) {
+      badgeLabel = 'Pro';
+      badgeColor = colors.brandPrimary;
+      description =
+          'Cloud backup and cross-device sync are included with Upstage Pro.';
+      primaryLabel = 'Unlock Cloud Sync';
+      primaryIcon = Icons.cloud_sync_rounded;
+    } else if (!isConfigured) {
       badgeLabel = 'Local';
       badgeColor = colors.textMuted;
       description =
@@ -291,6 +351,11 @@ class _MeScreenBody extends ConsumerWidget {
             duration: Duration(seconds: 2),
           ),
         );
+        return;
+      }
+
+      if (!isPro) {
+        await showPaywallSheet(context, feature: ProFeature.cloudSync);
         return;
       }
 
@@ -346,13 +411,23 @@ class _MeScreenBody extends ConsumerWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Upstage Account',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: colors.textHeading,
-                    ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Upstage Account',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textHeading,
+                          ),
+                        ),
+                      ),
+                      if (!isPro) ...[
+                        const SizedBox(width: 8),
+                        const ProBadge(),
+                      ],
+                    ],
                   ),
                 ),
                 Container(
@@ -407,7 +482,7 @@ class _MeScreenBody extends ConsumerWidget {
                 ),
               ),
             ),
-            if (isConfigured && (user == null || user.isAnonymous)) ...[
+            if (isPro && isConfigured && (user == null || user.isAnonymous)) ...[
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,

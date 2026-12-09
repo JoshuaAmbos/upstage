@@ -621,6 +621,7 @@ void main() {
       'Updated reflection note',
     );
     await tester.pump();
+    await tester.ensureVisible(find.text('Save Notes'));
     await tester.tap(find.text('Save Notes'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
