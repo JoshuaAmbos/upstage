@@ -380,7 +380,7 @@ void main() {
     expect(passAvatar.avatar, UserAvatar.preset(AppAssets.userAvatars[2]));
   });
 
-  testWidgets('SessionDetailSheet shows transcript speaker badge without Rehearsal Card dialog',
+  testWidgets('SessionDetailSheet omits transcript speaker badge and Rehearsal Card dialog',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -426,10 +426,7 @@ void main() {
     await tester.tap(find.byKey(SessionDetailSheet.notesTranscriptTabKey));
     await tester.pump();
 
-    expect(
-      find.byKey(SessionDetailSheet.transcriptSpeakerBadgeKey),
-      findsOneWidget,
-    );
+    expect(find.byType(SpeakerAvatar), findsNothing);
     expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
     expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
   });

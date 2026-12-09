@@ -623,16 +623,14 @@ void main() {
     expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
     expect(find.byType(SelectableText), findsNothing);
 
-    // Edit reflectionNotes after session ends.
+    // Edit reflectionNotes after session ends — saves automatically without a Save button.
+    expect(find.text('Save Notes'), findsNothing);
     await tester.enterText(
       find.byType(TextFormField),
       'Updated reflection note',
     );
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
-    await tester.ensureVisible(find.text('Save Notes'));
-    await tester.tap(find.text('Save Notes'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
 
     // Tap to reveal transcript, verify text, then tap to hide again.
     await tester.ensureVisible(

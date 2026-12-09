@@ -17,11 +17,10 @@ class CoachingTakeawaysCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: colors.surfaceLevel2,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.inputBorder),
+        color: colors.surfaceLevel1,
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -45,7 +44,7 @@ class CoachingTakeawaysCard extends StatelessWidget {
                     child: Text(
                       'Pause cadence: ${pause.qualityLabel}',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: colors.textHeading,
                       ),
@@ -56,7 +55,7 @@ class CoachingTakeawaysCard extends StatelessWidget {
               Text(
                 pause.detailLabel,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: colors.textMuted,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -65,8 +64,8 @@ class CoachingTakeawaysCard extends StatelessWidget {
           ),
           if (report.takeaways.isNotEmpty) ...[
             Divider(
-              height: 20,
-              color: colors.inputBorder.withValues(alpha: 0.7),
+              height: 22,
+              color: colors.surfaceLevel2,
             ),
             for (int i = 0; i < report.takeaways.length; i++) ...[
               if (i > 0) const SizedBox(height: 12),

@@ -122,11 +122,10 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
     if (widget.points.length < 2) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: colors.surfaceLevel2,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.inputBorder),
+          color: colors.surfaceLevel1,
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Text(
           'Not enough pacing samples recorded to plot a timeline for this run.',
@@ -146,11 +145,10 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: BoxDecoration(
-        color: colors.surfaceLevel2,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.inputBorder),
+        color: colors.surfaceLevel1,
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -179,9 +177,8 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceLevel1,
+                    color: colors.surfaceLevel2,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: colors.inputBorder),
                   ),
                   child: Text(
                     selectedPoint.isPauseEvent

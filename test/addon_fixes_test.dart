@@ -124,7 +124,7 @@ void main() {
   });
 
   testWidgets(
-      'SessionDetailSheet shows reflection clickability signifier and copies transcript',
+      'SessionDetailSheet auto-saves reflection notes and copies transcript without extra badges',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -159,6 +159,10 @@ void main() {
       paceConsistencyScore: 92.0,
       transcript: 'Hello judges, thank you for your time today.',
     );
+    await db.saveSessionWithTelemetry(
+      session: session,
+      telemetryPoints: const [],
+    );
 
     await tester.pumpWidget(
       ProviderScope(
@@ -187,14 +191,18 @@ void main() {
     await tester.tap(find.byKey(SessionDetailSheet.notesTranscriptTabKey));
     await tester.pump();
 
-    // Reflection signifier shows 'Tap to add' and switches to 'Editing' when tapped.
-    expect(find.text('Tap to add'), findsOneWidget);
-    await tester.ensureVisible(
-      find.byKey(SessionDetailSheet.reflectionEditChipKey),
+    // No 'Tap to add' chip or 'Save Notes' button; notes save automatically.
+    expect(find.text('Tap to add'), findsNothing);
+    expect(find.text('Save Notes'), findsNothing);
+    await tester.enterText(
+      find.byKey(SessionDetailSheet.reflectionNotesFieldKey),
+      'Auto-saved note for judges',
     );
-    await tester.tap(find.byKey(SessionDetailSheet.reflectionEditChipKey));
-    await tester.pump();
-    expect(find.text('Editing'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pumpAndSettle();
+
+    final savedRuns = await db.getSessionsForPreset(preset.id);
+    expect(savedRuns.first.reflectionNotes, 'Auto-saved note for judges');
 
     // Transcript starts hidden and reveals on tap, then copy button copies text.
     expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
@@ -212,7 +220,7 @@ void main() {
     await tester.pump();
 
     expect(copiedText, 'Hello judges, thank you for your time today.');
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.text('Copied'), findsOneWidget);
     expect(find.text('Transcript copied to clipboard.'), findsOneWidget);
   });
 
