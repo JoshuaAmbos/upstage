@@ -1,12 +1,13 @@
 import 'dart:typed_data';
 import 'package:cce106_upstage/core/database/db_helper.dart';
-import 'package:cce106_upstage/core/models/target_profile.dart';
+import 'package:cce106_upstage/core/database/tables.dart';
+import 'package:cce106_upstage/core/models/target_preset.dart';
 import 'package:cce106_upstage/features/hud/data/sherpa_model_loader.dart';
 import 'package:cce106_upstage/features/hud/data/sherpa_worker_isolate.dart';
 import 'package:cce106_upstage/features/hud/domain/telemetry_calculator.dart';
 import 'package:cce106_upstage/features/hud/presentation/controllers/speech_capture_gateway.dart';
-import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/presets/domain/speech_preset.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/sessions/domain/telemetry_point.dart';
 import 'package:cce106_upstage/features/sessions/presentation/providers/session_providers.dart';
@@ -70,7 +71,7 @@ Future<Database> _createInMemorySqlite() async {
 
 void main() {
   group('SQLite DbHelper & Riverpod Providers', () {
-    test('Seeds default Capstone Defense profile and enforces foreign key cascade',
+    test('Seeds default Capstone Defense preset and enforces foreign key cascade',
         () async {
       final rawDb = await _createInMemorySqlite();
       final db = DbHelper.withDatabase(rawDb);
@@ -79,7 +80,7 @@ void main() {
       final fkRows = await rawDb.rawQuery('PRAGMA foreign_keys;');
       expect((fkRows.first.values.first as num).toInt(), 1);
 
-      final active = await db.getActiveProfile();
+      final active = await db.getActivePreset();
       expect(active.title, 'Capstone Defense');
       expect(active.minWpm, 130);
       expect(active.maxWpm, 155);
@@ -89,7 +90,7 @@ void main() {
 
       final session = RehearsalSession(
         id: 'sess_1',
-        profileId: active.id,
+        presetId: active.id,
         startTimestamp: 1700000000000,
         actualDurationSeconds: 12,
         totalWords: 28,
@@ -105,17 +106,17 @@ void main() {
         ],
       );
 
-      expect((await db.getSessionsForProfile(active.id)).length, 1);
+      expect((await db.getSessionsForPreset(active.id)).length, 1);
       expect((await db.getTelemetryForSession('sess_1')).length, 2);
 
       await db.deleteSession('sess_1');
-      expect(await db.getSessionsForProfile(active.id), isEmpty);
+      expect(await db.getSessionsForPreset(active.id), isEmpty);
       expect(await db.getTelemetryForSession('sess_1'), isEmpty);
 
-      final secondProfile = await db.saveProfile(
-        SpeechProfile.fromTargetProfile(
-          TargetProfile.presets[1],
-          id: 'pitch_profile',
+      final secondPreset = await db.savePreset(
+        SpeechPreset.fromTargetPreset(
+          TargetPreset.presets[1],
+          id: 'pitch_preset',
           isActive: true,
         ),
         setActive: true,
@@ -123,7 +124,7 @@ void main() {
       await db.saveSessionWithTelemetry(
         session: RehearsalSession(
           id: 'sess_pitch',
-          profileId: secondProfile.id,
+          presetId: secondPreset.id,
           startTimestamp: 1700000010000,
           actualDurationSeconds: 20,
           totalWords: 50,
@@ -136,12 +137,12 @@ void main() {
         ],
       );
 
-      await db.deleteProfile('pitch_profile');
-      expect(await db.getSessionsForProfile('pitch_profile'), isEmpty);
+      await db.deletePreset('pitch_preset');
+      expect(await db.getSessionsForPreset('pitch_preset'), isEmpty);
       expect(await db.getTelemetryForSession('sess_pitch'), isEmpty);
     });
 
-    test('Riverpod activeProfileSessionsProvider reacts to profile switches',
+    test('Riverpod activePresetSessionsProvider reacts to preset switches',
         () async {
       final rawDb = await _createInMemorySqlite();
       final db = DbHelper.withDatabase(rawDb);
@@ -154,11 +155,11 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final capstone = await container.read(activeProfileProvider.future);
+      final capstone = await container.read(activePresetProvider.future);
       await container.read(sessionRepositoryProvider).saveSession(
             session: RehearsalSession(
               id: 'cap_run_1',
-              profileId: capstone.id,
+              presetId: capstone.id,
               startTimestamp: 1700000001000,
               actualDurationSeconds: 60,
               totalWords: 145,
@@ -170,42 +171,42 @@ void main() {
           );
 
       final capSessions =
-          await container.read(activeProfileSessionsProvider.future);
+          await container.read(activePresetSessionsProvider.future);
       expect(capSessions.length, 1);
       expect(capSessions.first.id, 'cap_run_1');
 
       final pitch = await container
-          .read(activeProfileProvider.notifier)
-          .createProfile(TargetProfile.presets[1], setActive: true);
+          .read(activePresetProvider.notifier)
+          .createPreset(TargetPreset.presets[1], setActive: true);
       expect(pitch.title, '5-Minute Pitch');
 
       final pitchSessions =
-          await container.read(activeProfileSessionsProvider.future);
+          await container.read(activePresetSessionsProvider.future);
       expect(pitchSessions, isEmpty);
 
       await container
-          .read(activeProfileProvider.notifier)
-          .setActiveProfile(capstone.id);
+          .read(activePresetProvider.notifier)
+          .setActivePreset(capstone.id);
       final switchedBack =
-          await container.read(activeProfileSessionsProvider.future);
+          await container.read(activePresetSessionsProvider.future);
       expect(switchedBack.length, 1);
       expect(switchedBack.first.id, 'cap_run_1');
     });
 
     test(
-        'upsertSyncedSessionsAndTelemetry skips orphaned sessions and upsertSyncedProfiles preserves child sessions',
+        'upsertSyncedSessionsAndTelemetry skips orphaned sessions and upsertSyncedPresets preserves child sessions',
         () async {
       final rawDb = await _createInMemorySqlite();
       final db = DbHelper.withDatabase(rawDb);
       addTearDown(() => db.close());
 
-      final active = await db.getActiveProfile();
-      await db.markProfilesSynced([active.id]);
+      final active = await db.getActivePreset();
+      await db.markPresetsSynced([active.id]);
 
       await db.saveSessionWithTelemetry(
         session: RehearsalSession(
           id: 'local_sess_1',
-          profileId: active.id,
+          presetId: active.id,
           startTimestamp: 1700000001000,
           actualDurationSeconds: 45,
           totalWords: 100,
@@ -218,21 +219,21 @@ void main() {
         ],
       );
 
-      // Syncing an update for an existing profile must not cascade-delete its sessions.
-      await db.upsertSyncedProfiles([
+      // Syncing an update for an existing preset must not cascade-delete its sessions.
+      await db.upsertSyncedPresets([
         active.copyWith(title: 'Capstone Updated'),
       ]);
-      final preserved = await db.getSessionsForProfile(active.id);
+      final preserved = await db.getSessionsForPreset(active.id);
       expect(preserved.length, 1);
       expect(preserved.first.id, 'local_sess_1');
       expect((await db.getTelemetryForSession('local_sess_1')).length, 1);
 
-      // Syncing sessions whose profile_id is missing locally must not throw FK 787.
+      // Syncing sessions whose preset_id is missing locally must not throw FK 787.
       await db.upsertSyncedSessionsAndTelemetry(
         sessions: [
           RehearsalSession(
             id: 'orphaned_remote_sess',
-            profileId: 'deleted_remote_profile_id',
+            presetId: 'deleted_remote_preset_id',
             startTimestamp: 1700000002000,
             actualDurationSeconds: 30,
             totalWords: 70,
@@ -242,7 +243,7 @@ void main() {
           ),
           RehearsalSession(
             id: 'valid_remote_sess',
-            profileId: active.id,
+            presetId: active.id,
             startTimestamp: 1700000003000,
             actualDurationSeconds: 40,
             totalWords: 95,
@@ -269,19 +270,115 @@ void main() {
         },
       );
 
-      final allAfterSync = await db.getSessionsForProfile(active.id);
+      final allAfterSync = await db.getSessionsForPreset(active.id);
       expect(
         allAfterSync.map((s) => s.id),
         containsAll(['local_sess_1', 'valid_remote_sess']),
       );
       expect(
-        await db.getSessionsForProfile('deleted_remote_profile_id'),
+        await db.getSessionsForPreset('deleted_remote_preset_id'),
         isEmpty,
       );
       expect(
         (await db.getTelemetryForSession('valid_remote_sess')).length,
         1,
       );
+    });
+
+    test('upgradeSchema v4 -> v5 migrates speech_profiles and profile_id to speech_presets and preset_id',
+        () async {
+      sqfliteFfiInit();
+      final rawDb = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: 4,
+          onConfigure: DbHelper.configureDatabase,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE speech_profiles (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                min_wpm INTEGER NOT NULL,
+                max_wpm INTEGER NOT NULL,
+                rush_threshold INTEGER NOT NULL,
+                target_duration_seconds INTEGER NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                avatar_ref TEXT,
+                local_image_path TEXT,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                sync_status TEXT NOT NULL DEFAULT 'pending'
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE rehearsal_sessions (
+                id TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL REFERENCES speech_profiles(id) ON DELETE CASCADE,
+                start_timestamp INTEGER NOT NULL,
+                actual_duration_seconds INTEGER NOT NULL,
+                total_words INTEGER NOT NULL,
+                average_wpm REAL NOT NULL,
+                pause_count INTEGER NOT NULL,
+                pace_consistency_score REAL NOT NULL,
+                reflection_notes TEXT,
+                transcript TEXT,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                sync_status TEXT NOT NULL DEFAULT 'pending'
+              )
+            ''');
+            await db.execute(DbTables.createTelemetryPoints);
+            await db.execute(DbTables.createPendingDeletes);
+            await db.execute(
+              'CREATE INDEX idx_rehearsal_sessions_profile_time ON rehearsal_sessions(profile_id, start_timestamp DESC)',
+            );
+            await db.insert('speech_profiles', {
+              'id': 'legacy_p1',
+              'title': 'Legacy Speech',
+              'min_wpm': 130,
+              'max_wpm': 155,
+              'rush_threshold': 170,
+              'target_duration_seconds': 600,
+              'is_active': 1,
+              'created_at': 1000,
+              'updated_at': 1000,
+              'sync_status': 'synced',
+            });
+            await db.insert('rehearsal_sessions', {
+              'id': 'legacy_s1',
+              'profile_id': 'legacy_p1',
+              'start_timestamp': 2000,
+              'actual_duration_seconds': 60,
+              'total_words': 140,
+              'average_wpm': 140.0,
+              'pause_count': 1,
+              'pace_consistency_score': 90.0,
+              'updated_at': 2000,
+              'sync_status': 'synced',
+            });
+            await db.insert('pending_deletes', {
+              'table_name': 'speech_profiles',
+              'record_id': 'deleted_p0',
+              'deleted_at': 3000,
+            });
+          },
+        ),
+      );
+      await DbHelper.upgradeSchema(rawDb, 4, DbTables.databaseVersion);
+      final db = DbHelper.withDatabase(rawDb);
+      addTearDown(db.close);
+
+      final presets = await db.getAllPresets();
+      expect(presets.length, 1);
+      expect(presets.first.id, 'legacy_p1');
+      expect(presets.first.title, 'Legacy Speech');
+
+      final sessions = await db.getSessionsForPreset('legacy_p1');
+      expect(sessions.length, 1);
+      expect(sessions.first.id, 'legacy_s1');
+      expect(sessions.first.presetId, 'legacy_p1');
+
+      final deletes = await db.getPendingDeletes();
+      expect(deletes.first['table_name'], DbTables.speechPresets);
     });
   });
 

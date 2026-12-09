@@ -12,7 +12,7 @@ import '../../../../core/providers/app_preferences_provider.dart';
 import '../../../../core/theme/hud_colors.dart';
 import '../../../../core/widgets/pacing_spectrum_bar.dart';
 import '../../../../core/widgets/speaker_avatar.dart';
-import '../../../profiles/domain/speech_profile.dart';
+import '../../../presets/domain/speech_preset.dart';
 import '../../domain/rehearsal_session.dart';
 import '../../domain/session_coaching_analyzer.dart';
 import '../providers/session_providers.dart';
@@ -22,7 +22,7 @@ import 'pacing_timeline_card.dart';
 Future<void> showSessionDetailSheet({
   required BuildContext context,
   required RehearsalSession session,
-  required SpeechProfile profile,
+  required SpeechPreset preset,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -31,7 +31,7 @@ Future<void> showSessionDetailSheet({
     backgroundColor: Colors.transparent,
     builder: (_) => SessionDetailSheet(
       session: session,
-      profile: profile,
+      preset: preset,
     ),
   );
 }
@@ -49,12 +49,12 @@ class SessionDetailSheet extends ConsumerStatefulWidget {
       Key('session_detail_transcript_speaker_badge');
 
   final RehearsalSession session;
-  final SpeechProfile profile;
+  final SpeechPreset preset;
 
   const SessionDetailSheet({
     super.key,
     required this.session,
-    required this.profile,
+    required this.preset,
   });
 
   @override
@@ -148,7 +148,7 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
       context: context,
       builder: (_) => _SessionSummaryCardDialog(
         session: widget.session,
-        profile: widget.profile,
+        preset: widget.preset,
         userAvatar: userAvatar,
         speakerName: speakerName,
         speakerInitial: speakerInitial,
@@ -205,7 +205,7 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.profile.title,
+                              widget.preset.title,
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
@@ -334,7 +334,7 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                 ),
                 data: (points) => PacingTimelineCard(
                   points: points,
-                  profile: widget.profile,
+                  preset: widget.preset,
                   durationSeconds: widget.session.actualDurationSeconds,
                 ),
               ),
@@ -352,7 +352,7 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
               CoachingTakeawaysCard(
                 report: SessionCoachingAnalyzer.analyze(
                   session: widget.session,
-                  profile: widget.profile,
+                  preset: widget.preset,
                   points: telemetryAsync.value ?? const [],
                 ),
               ),
@@ -673,14 +673,14 @@ class _MetricItem extends StatelessWidget {
 
 class _SessionSummaryCardDialog extends StatefulWidget {
   final RehearsalSession session;
-  final SpeechProfile profile;
+  final SpeechPreset preset;
   final UserAvatar userAvatar;
   final String speakerName;
   final String speakerInitial;
 
   const _SessionSummaryCardDialog({
     required this.session,
-    required this.profile,
+    required this.preset,
     required this.userAvatar,
     required this.speakerName,
     required this.speakerInitial,
@@ -699,7 +699,7 @@ class _SessionSummaryCardDialogState extends State<_SessionSummaryCardDialog> {
     return [
       'Upstage Rehearsal Summary',
       'Speaker: ${widget.speakerName}',
-      'Profile: ${widget.profile.title}',
+      'Preset: ${widget.preset.title}',
       'Date: ${widget.session.startLabel}',
       'Duration: ${widget.session.formattedDuration} | Avg Pace: ${widget.session.averageWpm.round()} WPM | In Zone: ${widget.session.paceConsistencyScore.round()}% | Pauses: ${widget.session.pauseCount}',
     ].join('\n');
@@ -841,7 +841,7 @@ class _SessionSummaryCardDialogState extends State<_SessionSummaryCardDialog> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                widget.profile.title,
+                                widget.preset.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -876,9 +876,9 @@ class _SessionSummaryCardDialogState extends State<_SessionSummaryCardDialog> {
                     ),
                     const SizedBox(height: 16),
                     PacingSpectrumBar(
-                      minWpm: widget.profile.minWpm,
-                      maxWpm: widget.profile.maxWpm,
-                      rushThreshold: widget.profile.rushThreshold,
+                      minWpm: widget.preset.minWpm,
+                      maxWpm: widget.preset.maxWpm,
+                      rushThreshold: widget.preset.rushThreshold,
                       height: 6,
                     ),
                     const SizedBox(height: 14),

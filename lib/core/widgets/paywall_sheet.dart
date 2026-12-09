@@ -41,16 +41,16 @@ class _PaywallSheetState extends ConsumerState<PaywallSheet> {
 
   ({String title, String subtitle, IconData icon}) _headerCopy() {
     return switch (widget.feature) {
-      ProFeature.unlimitedProfiles => (
-          title: 'Unlock Unlimited Profiles',
+      ProFeature.unlimitedPresets => (
+          title: 'Unlock Unlimited Presets',
           subtitle:
-              'Free includes up to ${PlanLimits.maxFreeProfiles} saved profiles. Upgrade to tailor pacing presets for every talk.',
+              'Free includes up to ${PlanLimits.maxFreePresets} saved presets. Upgrade to tailor pacing presets for every talk.',
           icon: Icons.tune_rounded,
         ),
       ProFeature.unlimitedSessions => (
           title: 'Unlock Full Session History',
           subtitle:
-              'Free unlocks your latest ${PlanLimits.maxFreeVisibleSessions} runs per profile. Upgrade to revisit every rehearsal.',
+              'Free unlocks your latest ${PlanLimits.maxFreeVisibleSessions} runs per preset. Upgrade to revisit every rehearsal.',
           icon: Icons.history_rounded,
         ),
       ProFeature.darkStageHud => (
@@ -62,13 +62,13 @@ class _PaywallSheetState extends ConsumerState<PaywallSheet> {
       ProFeature.cloudSync => (
           title: 'Unlock Cloud Backup & Sync',
           subtitle:
-              'Back up your profiles, rehearsal logs, and preferences automatically across devices.',
+              'Back up your presets, rehearsal logs, and preferences automatically across devices.',
           icon: Icons.cloud_sync_rounded,
         ),
       ProFeature.general => (
           title: 'Upgrade to Upstage Pro',
           subtitle:
-              'Unlock unlimited speech profiles, full rehearsal history, Dark Stage HUD, and cloud backup.',
+              'Unlock unlimited speech presets, full rehearsal history, Dark Stage HUD, and cloud backup.',
           icon: Icons.workspace_premium_rounded,
         ),
     };
@@ -207,18 +207,18 @@ class _PaywallSheetState extends ConsumerState<PaywallSheet> {
                           children: [
                             _PerkRow(
                               icon: Icons.tune_rounded,
-                              title: 'Unlimited Speech Profiles',
+                              title: 'Unlimited Speech Presets',
                               subtitle:
-                                  'Free includes ${PlanLimits.maxFreeProfiles} profiles',
+                                  'Free includes ${PlanLimits.maxFreePresets} presets',
                               highlighted: widget.feature ==
-                                  ProFeature.unlimitedProfiles,
+                                  ProFeature.unlimitedPresets,
                             ),
                             const SizedBox(height: 10),
                             _PerkRow(
                               icon: Icons.history_rounded,
                               title: 'Unlimited Session History',
                               subtitle:
-                                  'Free includes latest ${PlanLimits.maxFreeVisibleSessions} runs per profile',
+                                  'Free includes latest ${PlanLimits.maxFreeVisibleSessions} runs per preset',
                               highlighted: widget.feature ==
                                   ProFeature.unlimitedSessions,
                             ),

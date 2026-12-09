@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/models/target_profile.dart';
+import '../../core/models/target_preset.dart';
 import '../../core/providers/app_preferences_provider.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../features/home/presentation/main_shell.dart';
-import '../../features/profiles/presentation/providers/profile_providers.dart';
+import '../../features/presets/presentation/providers/preset_providers.dart';
 import 'onboarding_ready_screen.dart';
-import 'profile_setup_screen.dart';
+import 'preset_setup_screen.dart';
 import 'what_is_your_name_screen.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
 
 class OnboardingFlowScreen extends StatelessWidget {
-  final void Function(String speakerName, TargetProfile profile)? onComplete;
+  final void Function(String speakerName, TargetPreset preset)? onComplete;
 
   const OnboardingFlowScreen({
     super.key,
@@ -28,7 +28,7 @@ class OnboardingFlowScreen extends StatelessWidget {
 }
 
 class _OnboardingFlowContent extends ConsumerStatefulWidget {
-  final void Function(String speakerName, TargetProfile profile)? onComplete;
+  final void Function(String speakerName, TargetPreset preset)? onComplete;
 
   const _OnboardingFlowContent({
     this.onComplete,
@@ -54,8 +54,8 @@ class _OnboardingFlowContentState
   int _currentStep = 0;
   bool _isForward = true;
   String _speakerName = '';
-  int _selectedProfileIndex = 0;
-  TargetProfile _activeProfile = TargetProfile.presets.first;
+  int _selectedPresetIndex = 0;
+  TargetPreset _activePreset = TargetPreset.presets.first;
 
   @override
   void dispose() {
@@ -87,11 +87,11 @@ class _OnboardingFlowContentState
     });
   }
 
-  void _handleProfileSubmit() {
-    late final TargetProfile profile;
-    if (_selectedProfileIndex == ProfileSetupStep.customOptionIndex) {
+  void _handlePresetSubmit() {
+    late final TargetPreset preset;
+    if (_selectedPresetIndex == PresetSetupStep.customOptionIndex) {
       if (!(_customFormKey.currentState?.validate() ?? false)) return;
-      profile = TargetProfile(
+      preset = TargetPreset(
         title: _titleController.text.trim(),
         minWpm: int.parse(_minWpmController.text.trim()),
         maxWpm: int.parse(_maxWpmController.text.trim()),
@@ -99,12 +99,12 @@ class _OnboardingFlowContentState
         durationMinutes: int.parse(_durationController.text.trim()),
       );
     } else {
-      profile = TargetProfile.presets[_selectedProfileIndex];
+      preset = TargetPreset.presets[_selectedPresetIndex];
     }
 
     FocusScope.of(context).unfocus();
     setState(() {
-      _activeProfile = profile;
+      _activePreset = preset;
       _isForward = true;
       _currentStep = 2;
     });
@@ -115,18 +115,18 @@ class _OnboardingFlowContentState
         .read(speakerNameProvider.notifier)
         .markOnboardingCompletedSync(_speakerName);
     ref
-        .read(activeProfileProvider.notifier)
-        .saveOnboardingProfile(_activeProfile);
+        .read(activePresetProvider.notifier)
+        .saveOnboardingPreset(_activePreset);
 
     if (widget.onComplete != null) {
-      widget.onComplete!(_speakerName, _activeProfile);
+      widget.onComplete!(_speakerName, _activePreset);
       return;
     }
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => MainShell(
           speakerName: _speakerName,
-          activeProfile: _activeProfile,
+          activePreset: _activePreset,
         ),
       ),
       (route) => false,
@@ -138,7 +138,7 @@ class _OnboardingFlowContentState
       case 0:
         _handleNameSubmit();
       case 1:
-        _handleProfileSubmit();
+        _handlePresetSubmit();
       case 2:
         _handleFinish();
     }
@@ -154,25 +154,25 @@ class _OnboardingFlowContentState
           onSubmit: _handleNameSubmit,
         );
       case 1:
-        return ProfileSetupStep(
+        return PresetSetupStep(
           key: const ValueKey(1),
           speakerName: _speakerName,
-          selectedIndex: _selectedProfileIndex,
+          selectedIndex: _selectedPresetIndex,
           onSelectOption: (index) =>
-              setState(() => _selectedProfileIndex = index),
+              setState(() => _selectedPresetIndex = index),
           formKey: _customFormKey,
           titleController: _titleController,
           minWpmController: _minWpmController,
           maxWpmController: _maxWpmController,
           rushController: _rushController,
           durationController: _durationController,
-          onSubmitCustom: _handleProfileSubmit,
+          onSubmitCustom: _handlePresetSubmit,
         );
       default:
         return OnboardingReadyStep(
           key: const ValueKey(2),
           speakerName: _speakerName,
-          profile: _activeProfile,
+          preset: _activePreset,
         );
     }
   }

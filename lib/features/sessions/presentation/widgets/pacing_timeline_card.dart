@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../../core/theme/hud_colors.dart';
-import '../../../profiles/domain/speech_profile.dart';
+import '../../../presets/domain/speech_preset.dart';
 import '../../domain/telemetry_point.dart';
 
 class PacingZoneBreakdown {
@@ -19,7 +19,7 @@ class PacingZoneBreakdown {
 
   factory PacingZoneBreakdown.fromPoints(
     List<TelemetryPoint> points,
-    SpeechProfile profile,
+    SpeechPreset preset,
   ) {
     final activePoints =
         points.where((p) => p.instantWpm > 0 && !p.isPauseEvent).toList();
@@ -43,10 +43,10 @@ class PacingZoneBreakdown {
         currentRushStreak = 0;
         continue;
       }
-      if (pt.instantWpm < profile.minWpm) {
+      if (pt.instantWpm < preset.minWpm) {
         slow++;
         currentRushStreak = 0;
-      } else if (pt.instantWpm >= profile.rushThreshold) {
+      } else if (pt.instantWpm >= preset.rushThreshold) {
         rush++;
         currentRushStreak++;
         if (currentRushStreak > longestRush) {
@@ -79,13 +79,13 @@ class PacingZoneBreakdown {
 
 class PacingTimelineCard extends StatefulWidget {
   final List<TelemetryPoint> points;
-  final SpeechProfile profile;
+  final SpeechPreset preset;
   final int durationSeconds;
 
   const PacingTimelineCard({
     super.key,
     required this.points,
-    required this.profile,
+    required this.preset,
     required this.durationSeconds,
   });
 
@@ -137,7 +137,7 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
 
     final breakdown = PacingZoneBreakdown.fromPoints(
       widget.points,
-      widget.profile,
+      widget.preset,
     );
     final selectedPoint =
         _selectedIndex != null && _selectedIndex! < widget.points.length
@@ -215,7 +215,7 @@ class _PacingTimelineCardState extends State<PacingTimelineCard> {
                   child: CustomPaint(
                     painter: _PacingTimelinePainter(
                       points: widget.points,
-                      profile: widget.profile,
+                      preset: widget.preset,
                       durationSeconds: widget.durationSeconds,
                       selectedIndex: _selectedIndex,
                       colors: colors,
@@ -369,14 +369,14 @@ class _ZoneBreakdownBar extends StatelessWidget {
 
 class _PacingTimelinePainter extends CustomPainter {
   final List<TelemetryPoint> points;
-  final SpeechProfile profile;
+  final SpeechPreset preset;
   final int durationSeconds;
   final int? selectedIndex;
   final UpstageColors colors;
 
   const _PacingTimelinePainter({
     required this.points,
-    required this.profile,
+    required this.preset,
     required this.durationSeconds,
     required this.selectedIndex,
     required this.colors,
@@ -398,9 +398,9 @@ class _PacingTimelinePainter extends CustomPainter {
       if (pt.instantWpm > maxPointWpm) maxPointWpm = pt.instantWpm;
     }
 
-    final double yMin = math.max(0.0, (profile.minWpm - 50).toDouble());
+    final double yMin = math.max(0.0, (preset.minWpm - 50).toDouble());
     final double yMax = math.max(
-      profile.rushThreshold + 30.0,
+      preset.rushThreshold + 30.0,
       maxPointWpm + 15.0,
     );
     final double ySpan = math.max(1.0, yMax - yMin);
@@ -422,8 +422,8 @@ class _PacingTimelinePainter extends CustomPainter {
     }
 
     // 1. Target zone shaded band
-    final yTargetTop = yForWpm(profile.maxWpm.toDouble());
-    final yTargetBottom = yForWpm(profile.minWpm.toDouble());
+    final yTargetTop = yForWpm(preset.maxWpm.toDouble());
+    final yTargetBottom = yForWpm(preset.minWpm.toDouble());
     final targetBandPaint = Paint()
       ..color = colors.paceTarget.withValues(alpha: 0.12)
       ..style = PaintingStyle.fill;
@@ -447,7 +447,7 @@ class _PacingTimelinePainter extends CustomPainter {
       guidePaint,
     );
 
-    final yRush = yForWpm(profile.rushThreshold.toDouble());
+    final yRush = yForWpm(preset.rushThreshold.toDouble());
     final rushGuidePaint = Paint()
       ..color = colors.paceRush.withValues(alpha: 0.45)
       ..strokeWidth = 1;
@@ -460,19 +460,19 @@ class _PacingTimelinePainter extends CustomPainter {
     // 3. Y-axis labels
     _drawLabel(
       canvas,
-      '${profile.rushThreshold}',
+      '${preset.rushThreshold}',
       Offset(0, yRush - 6),
       colors.paceRush.withValues(alpha: 0.85),
     );
     _drawLabel(
       canvas,
-      '${profile.maxWpm}',
+      '${preset.maxWpm}',
       Offset(0, yTargetTop - 6),
       colors.textMuted,
     );
     _drawLabel(
       canvas,
-      '${profile.minWpm}',
+      '${preset.minWpm}',
       Offset(0, yTargetBottom - 6),
       colors.textMuted,
     );
@@ -581,8 +581,8 @@ class _PacingTimelinePainter extends CustomPainter {
   }
 
   Color _colorForWpm(double wpm) {
-    if (wpm < profile.minWpm) return colors.paceSlow;
-    if (wpm >= profile.rushThreshold) return colors.paceRush;
+    if (wpm < preset.minWpm) return colors.paceSlow;
+    if (wpm >= preset.rushThreshold) return colors.paceRush;
     return colors.paceTarget;
   }
 
@@ -611,7 +611,7 @@ class _PacingTimelinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PacingTimelinePainter oldDelegate) {
     return oldDelegate.points != points ||
-        oldDelegate.profile != profile ||
+        oldDelegate.preset != preset ||
         oldDelegate.selectedIndex != selectedIndex ||
         oldDelegate.colors != colors;
   }

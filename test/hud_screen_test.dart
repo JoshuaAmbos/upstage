@@ -10,7 +10,7 @@ import 'package:cce106_upstage/features/hud/domain/telemetry_calculator.dart';
 import 'package:cce106_upstage/features/hud/presentation/controllers/telemetry_engine_controller.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/widgets/tachometer_painter.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
 import 'package:cce106_upstage/features/settings/presentation/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -467,7 +467,7 @@ void main() {
   });
 
   testWidgets(
-      'HomeScreen switches active profile and scopes stats, sessions, and Settings',
+      'HomeScreen switches active preset and scopes stats, sessions, and Settings',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -500,10 +500,10 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(HomeScreen.switchProfileButtonKey));
+    await tester.tap(find.byKey(HomeScreen.switchPresetButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Switch Speech Profile'), findsOneWidget);
+    expect(find.text('Switch Speech Preset'), findsOneWidget);
 
     await tester.tap(find.text('5-Minute Pitch'));
     await tester.pump();

@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../features/profiles/domain/speech_profile.dart';
-import '../../features/profiles/presentation/providers/profile_providers.dart';
+import '../../features/presets/domain/speech_preset.dart';
+import '../../features/presets/presentation/providers/preset_providers.dart';
 import '../../features/sessions/domain/rehearsal_session.dart';
 import '../../features/sessions/domain/telemetry_point.dart';
 import '../../features/sessions/presentation/providers/session_providers.dart';
@@ -71,7 +71,7 @@ class SyncService {
     unawaited(syncAll());
   }
 
-  /// Pushes pending local changes (deletes, profiles, sessions + telemetry)
+  /// Pushes pending local changes (deletes, presets, sessions + telemetry)
   /// to Supabase, then pulls remote records for the signed-in user.
   /// If a sync is already running, awaits the in-flight sync and schedules a
   /// follow-up pass if sync execution has already started.
@@ -123,16 +123,16 @@ class SyncService {
     lastError = null;
     try {
       await _pushDeletes(client, user.id);
-      await _pushProfiles(client, user.id);
+      await _pushPresets(client, user.id);
       await _pushSessions(client, user.id);
       await _pushPreferences(client, user.id);
       await _pullRemote(client, user.id);
       await _pullPreferences(client, user.id);
 
-      _ref.invalidate(profilesListProvider);
-      _ref.invalidate(activeProfileProvider);
-      _ref.invalidate(activeProfileSessionsProvider);
-      _ref.invalidate(profileSessionCountsProvider);
+      _ref.invalidate(presetsListProvider);
+      _ref.invalidate(activePresetProvider);
+      _ref.invalidate(activePresetSessionsProvider);
+      _ref.invalidate(presetSessionCountsProvider);
       _ref.invalidate(themeModeProvider);
       _ref.invalidate(darkStageHudModeProvider);
       _ref.invalidate(speakerNameProvider);
@@ -161,19 +161,19 @@ class SyncService {
       final tableName = row['table_name'] as String;
       final recordId = row['record_id'] as String;
 
-      if (tableName == DbTables.speechProfiles) {
+      if (tableName == DbTables.speechPresets) {
         await client
             .from(tableName)
             .update({'deleted_at': deletedAt, 'updated_at': deletedAt})
             .eq('user_id', userId)
             .eq('id', recordId);
         // Cascade soft-delete to remote sessions so future pulls do not fetch
-        // orphaned sessions for a deleted profile.
+        // orphaned sessions for a deleted preset.
         await client
             .from(DbTables.rehearsalSessions)
             .update({'deleted_at': deletedAt, 'updated_at': deletedAt})
             .eq('user_id', userId)
-            .eq('profile_id', recordId)
+            .eq('preset_id', recordId)
             .isFilter('deleted_at', null);
       } else if (tableName == DbTables.rehearsalSessions) {
         await client
@@ -186,9 +186,9 @@ class SyncService {
     }
   }
 
-  Future<void> _pushProfiles(SupabaseClient client, String userId) async {
+  Future<void> _pushPresets(SupabaseClient client, String userId) async {
     final db = _ref.read(dbHelperProvider);
-    final pending = await db.getPendingProfiles();
+    final pending = await db.getPendingPresets();
     if (pending.isEmpty) return;
 
     final nowIso = DateTime.now().toUtc().toIso8601String();
@@ -211,9 +211,9 @@ class SyncService {
         .toList();
 
     await client
-        .from(DbTables.speechProfiles)
+        .from(DbTables.speechPresets)
         .upsert(payload, onConflict: 'user_id,id');
-    await db.markProfilesSynced(pending.map((p) => p.id).toList());
+    await db.markPresetsSynced(pending.map((p) => p.id).toList());
   }
 
   Future<void> _pushSessions(SupabaseClient client, String userId) async {
@@ -227,7 +227,7 @@ class SyncService {
           (s) => {
             'user_id': userId,
             'id': s.id,
-            'profile_id': s.profileId,
+            'preset_id': s.presetId,
             'start_timestamp': s.startTimestamp,
             'actual_duration_seconds': s.actualDurationSeconds,
             'total_words': s.totalWords,
@@ -277,15 +277,15 @@ class SyncService {
   Future<void> _pullRemote(SupabaseClient client, String userId) async {
     final db = _ref.read(dbHelperProvider);
 
-    final profileRows = await client
-        .from(DbTables.speechProfiles)
+    final presetRows = await client
+        .from(DbTables.speechPresets)
         .select()
         .eq('user_id', userId)
         .isFilter('deleted_at', null);
 
-    final profiles = (profileRows as List<dynamic>).map((raw) {
+    final presets = (presetRows as List<dynamic>).map((raw) {
       final row = Map<String, Object?>.from(raw as Map);
-      return SpeechProfile(
+      return SpeechPreset(
         id: row['id'] as String,
         title: row['title'] as String,
         minWpm: (row['min_wpm'] as num).toInt(),
@@ -297,9 +297,9 @@ class SyncService {
       );
     }).toList();
 
-    await db.upsertSyncedProfiles(profiles);
-    final localProfileIds =
-        (await db.getAllProfiles()).map((p) => p.id).toSet();
+    await db.upsertSyncedPresets(presets);
+    final localPresetIds =
+        (await db.getAllPresets()).map((p) => p.id).toSet();
 
     final sessionRows = await client
         .from(DbTables.rehearsalSessions)
@@ -309,7 +309,7 @@ class SyncService {
 
     final sessions = (sessionRows as List<dynamic>)
         .map((raw) => RehearsalSession.fromMap(Map<String, Object?>.from(raw as Map)))
-        .where((s) => localProfileIds.contains(s.profileId))
+        .where((s) => localPresetIds.contains(s.presetId))
         .toList();
 
     if (sessions.isEmpty) return;
@@ -420,7 +420,7 @@ class SyncService {
       return;
     }
 
-    final activeProfileId = row['active_profile_id'] as String?;
+    final activePresetId = row['active_preset_id'] as String?;
     final remoteAvatar = await _resolveRemoteAvatar(
       client,
       row['avatar_ref'] as String?,
@@ -434,11 +434,11 @@ class SyncService {
       speakerName: row['speaker_name'] as String?,
       themeMode: row['theme_mode'] as String?,
       darkStageHudMode: row['dark_stage_hud_mode'] as bool?,
-      activeProfileId: activeProfileId,
+      activePresetId: activePresetId,
       avatar: remoteAvatar,
     );
-    if (activeProfileId != null && activeProfileId.isNotEmpty) {
-      await _ref.read(dbHelperProvider).setActiveProfile(activeProfileId);
+    if (activePresetId != null && activePresetId.isNotEmpty) {
+      await _ref.read(dbHelperProvider).setActivePreset(activePresetId);
     }
   }
 

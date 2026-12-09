@@ -6,14 +6,14 @@ import 'app_preferences_provider.dart';
 class PlanLimits {
   const PlanLimits._();
 
-  static const int maxFreeProfiles = 2;
+  static const int maxFreePresets = 2;
   static const int maxFreeVisibleSessions = 5;
 }
 
 /// Pro-gated features used to tailor paywall messaging.
 enum ProFeature {
   general,
-  unlimitedProfiles,
+  unlimitedPresets,
   unlimitedSessions,
   darkStageHud,
   cloudSync,

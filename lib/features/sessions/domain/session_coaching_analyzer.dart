@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import '../../profiles/domain/speech_profile.dart';
+import '../../presets/domain/speech_preset.dart';
 import '../presentation/widgets/pacing_timeline_card.dart';
 import 'rehearsal_session.dart';
 import 'telemetry_point.dart';
@@ -55,13 +55,13 @@ class SessionCoachingAnalyzer {
 
   static SessionCoachingReport analyze({
     required RehearsalSession session,
-    required SpeechProfile profile,
+    required SpeechPreset preset,
     required List<TelemetryPoint> points,
   }) {
     final sortedPoints = [...points]
       ..sort((a, b) => a.secondOffset.compareTo(b.secondOffset));
 
-    final breakdown = PacingZoneBreakdown.fromPoints(sortedPoints, profile);
+    final breakdown = PacingZoneBreakdown.fromPoints(sortedPoints, preset);
     final pauseSummary = _analyzePauses(
       session: session,
       points: sortedPoints,
@@ -70,7 +70,7 @@ class SessionCoachingAnalyzer {
     final takeaways = <CoachingTakeaway>[];
 
     // 1. Sustained rush streak with exact timestamp window.
-    final rushWindow = _findLongestRushWindow(sortedPoints, profile);
+    final rushWindow = _findLongestRushWindow(sortedPoints, preset);
     if (rushWindow != null && rushWindow.durationSeconds >= 4) {
       final rangeLabel = rushWindow.startSecond == rushWindow.endSecond
           ? _formatTime(rushWindow.startSecond)
@@ -80,7 +80,7 @@ class SessionCoachingAnalyzer {
           tone: CoachingTone.attention,
           title: 'Rushed for ${rushWindow.durationSeconds}s around $rangeLabel',
           detail:
-              'You peaked at ${rushWindow.peakWpm.round()} WPM (rush threshold is ${profile.rushThreshold}). Try adding a 2-second breath pause right before that transition.',
+              'You peaked at ${rushWindow.peakWpm.round()} WPM (rush threshold is ${preset.rushThreshold}). Try adding a 2-second breath pause right before that transition.',
         ),
       );
     }
@@ -92,22 +92,22 @@ class SessionCoachingAnalyzer {
       endSecond: 30,
     );
     if (openingAvg != null) {
-      if (openingAvg >= profile.rushThreshold) {
+      if (openingAvg >= preset.rushThreshold) {
         takeaways.add(
           CoachingTakeaway(
             tone: CoachingTone.attention,
             title: 'Fast opening (${openingAvg.round()} WPM in first 30s)',
             detail:
-                'Adrenaline often speeds up the start. Pause for one full breath before your first sentence to settle into ${profile.minWpm}–${profile.maxWpm} WPM.',
+                'Adrenaline often speeds up the start. Pause for one full breath before your first sentence to settle into ${preset.minWpm}–${preset.maxWpm} WPM.',
           ),
         );
-      } else if (openingAvg < profile.minWpm - 10) {
+      } else if (openingAvg < preset.minWpm - 10) {
         takeaways.add(
           CoachingTakeaway(
             tone: CoachingTone.tip,
             title: 'Slow start (${openingAvg.round()} WPM in first 30s)',
             detail:
-                'Your opening was below your ${profile.minWpm} WPM floor. Practice your first two sentences until they feel crisp and effortless.',
+                'Your opening was below your ${preset.minWpm} WPM floor. Practice your first two sentences until they feel crisp and effortless.',
           ),
         );
       }
@@ -120,18 +120,18 @@ class SessionCoachingAnalyzer {
     );
     if (!hasRushTakeaway &&
         session.averageWpm > 0 &&
-        (session.averageWpm >= profile.rushThreshold ||
+        (session.averageWpm >= preset.rushThreshold ||
             breakdown.rushPercent >= 30)) {
       takeaways.add(
         CoachingTakeaway(
           tone: CoachingTone.attention,
           title: 'Overall pace ran fast (${session.averageWpm.round()} WPM)',
           detail:
-              'Your target is ${profile.minWpm}–${profile.maxWpm} WPM. Deliberately stretch key phrases and pause at punctuation.',
+              'Your target is ${preset.minWpm}–${preset.maxWpm} WPM. Deliberately stretch key phrases and pause at punctuation.',
         ),
       );
     } else if (session.averageWpm > 0 &&
-        session.averageWpm < profile.minWpm &&
+        session.averageWpm < preset.minWpm &&
         breakdown.slowPercent >= 35 &&
         !takeaways.any((t) => t.title.startsWith('Slow start'))) {
       takeaways.add(
@@ -139,7 +139,7 @@ class SessionCoachingAnalyzer {
           tone: CoachingTone.tip,
           title: 'Overall pace ran slow (${session.averageWpm.round()} WPM)',
           detail:
-              'Aim for ${profile.minWpm}–${profile.maxWpm} WPM by trimming long hesitations between sentences.',
+              'Aim for ${preset.minWpm}–${preset.maxWpm} WPM by trimming long hesitations between sentences.',
         ),
       );
     }
@@ -177,19 +177,19 @@ class SessionCoachingAnalyzer {
       );
     }
 
-    // 5. Duration target accuracy (for timed profiles).
-    if (!profile.isOpenEnded &&
-        profile.targetDurationSeconds > 0 &&
+    // 5. Duration target accuracy (for timed presets).
+    if (!preset.isOpenEnded &&
+        preset.targetDurationSeconds > 0 &&
         session.actualDurationSeconds >= 20) {
       final diffSeconds =
-          session.actualDurationSeconds - profile.targetDurationSeconds;
-      final overRatio = diffSeconds / profile.targetDurationSeconds;
+          session.actualDurationSeconds - preset.targetDurationSeconds;
+      final overRatio = diffSeconds / preset.targetDurationSeconds;
       if (overRatio > 0.15) {
         takeaways.add(
           CoachingTakeaway(
             tone: CoachingTone.attention,
             title:
-                'Ran ${_formatDurationDelta(diffSeconds)} over your ${profile.shortDurationLabel} target',
+                'Ran ${_formatDurationDelta(diffSeconds)} over your ${preset.shortDurationLabel} target',
             detail:
                 'Consider trimming secondary examples or tightening your intro so you finish comfortably on time.',
           ),
@@ -199,7 +199,7 @@ class SessionCoachingAnalyzer {
           CoachingTakeaway(
             tone: CoachingTone.tip,
             title:
-                'Finished ${_formatDurationDelta(-diffSeconds)} under your ${profile.shortDurationLabel} target',
+                'Finished ${_formatDurationDelta(-diffSeconds)} under your ${preset.shortDurationLabel} target',
             detail:
                 'You have room to slow down on complex points or add brief pauses for emphasis.',
           ),
@@ -218,7 +218,7 @@ class SessionCoachingAnalyzer {
           title:
               'Strong pace control (${session.paceConsistencyScore.round()}% in zone)',
           detail:
-              'You stayed locked into ${profile.minWpm}–${profile.maxWpm} WPM with minimal rushing.',
+              'You stayed locked into ${preset.minWpm}–${preset.maxWpm} WPM with minimal rushing.',
         ),
       );
     } else if (pauseSummary.qualityLabel == 'Balanced' &&
@@ -240,7 +240,7 @@ class SessionCoachingAnalyzer {
           tone: CoachingTone.tip,
           title: 'Keep building your baseline',
           detail:
-              'Rehearse for at least 30–60 seconds against ${profile.minWpm}–${profile.maxWpm} WPM to unlock deeper pacing and pause insights.',
+              'Rehearse for at least 30–60 seconds against ${preset.minWpm}–${preset.maxWpm} WPM to unlock deeper pacing and pause insights.',
         ),
       );
     }
@@ -308,7 +308,7 @@ class SessionCoachingAnalyzer {
 
   static _RushWindow? _findLongestRushWindow(
     List<TelemetryPoint> points,
-    SpeechProfile profile,
+    SpeechPreset preset,
   ) {
     if (points.isEmpty) return null;
 
@@ -319,7 +319,7 @@ class SessionCoachingAnalyzer {
     _RushWindow? best;
 
     for (final pt in points) {
-      final isRush = !pt.isPauseEvent && pt.instantWpm >= profile.rushThreshold;
+      final isRush = !pt.isPauseEvent && pt.instantWpm >= preset.rushThreshold;
       if (isRush) {
         if (currentCount == 0) {
           currentStart = pt.secondOffset;

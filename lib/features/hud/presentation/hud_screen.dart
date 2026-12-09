@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/models/target_profile.dart';
+import '../../../core/models/target_preset.dart';
 import '../../../core/models/user_avatar.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/plan_provider.dart';
 import '../../../core/theme/hud_colors.dart';
 import '../../../core/widgets/speaker_avatar.dart';
-import '../../profiles/domain/speech_profile.dart';
+import '../../presets/domain/speech_preset.dart';
 import '../domain/telemetry_calculator.dart';
 import 'controllers/telemetry_engine_controller.dart';
 import 'widgets/tachometer_painter.dart';
 
 @immutable
 class HudSessionSummary {
-  final TargetProfile profile;
+  final TargetPreset preset;
   final Duration elapsed;
   final int finalWpm;
   final int averageWpm;
@@ -25,7 +25,7 @@ class HudSessionSummary {
   final String transcript;
 
   const HudSessionSummary({
-    required this.profile,
+    required this.preset,
     required this.elapsed,
     required this.finalWpm,
     required this.averageWpm,
@@ -44,33 +44,33 @@ class HudScreen extends StatelessWidget {
   static const Key transcriptAvatarKey = Key('hud_transcript_avatar');
   static const Key stopButtonKey = Key('hud_stop_button');
 
-  final SpeechProfile? speechProfile;
-  final TargetProfile? profile;
+  final SpeechPreset? speechPreset;
+  final TargetPreset? preset;
   final bool autoTick;
   final ValueChanged<HudSessionSummary>? onStopSession;
 
   const HudScreen({
     super.key,
-    this.speechProfile,
-    this.profile,
+    this.speechPreset,
+    this.preset,
     this.autoTick = true,
     this.onStopSession,
   });
 
   @override
   Widget build(BuildContext context) {
-    final explicitProfile = speechProfile ??
-        (profile != null
-            ? SpeechProfile.fromTargetProfile(
-                profile!,
-                id: 'profile_${profile!.title.toLowerCase().replaceAll(' ', '_')}',
+    final explicitPreset = speechPreset ??
+        (preset != null
+            ? SpeechPreset.fromTargetPreset(
+                preset!,
+                id: 'preset_${preset!.title.toLowerCase().replaceAll(' ', '_')}',
                 isActive: true,
                 createdAt: 0,
               )
             : null);
 
     final seed = HudSessionSeed(
-      profile: explicitProfile,
+      preset: explicitPreset,
       autoTick: autoTick,
     );
 
@@ -125,7 +125,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     if (telemetry.isIntentionalPause) {
       return AppColors.paceTargetGreen.withValues(alpha: 0.65);
     }
-    if (telemetry.currentWpm > telemetry.profile.rushThreshold) {
+    if (telemetry.currentWpm > telemetry.preset.rushThreshold) {
       return AppColors.paceRushRed.withValues(alpha: 0.75);
     }
     return Colors.transparent;
@@ -136,8 +136,8 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     if (telemetry.totalWords == 0 && telemetry.displayWpm == 0) {
       return 'LISTENING';
     }
-    if (telemetry.displayWpm > telemetry.profile.maxWpm) return 'SLOW DOWN';
-    if (telemetry.displayWpm < telemetry.profile.minWpm) return 'SPEED UP';
+    if (telemetry.displayWpm > telemetry.preset.maxWpm) return 'SLOW DOWN';
+    if (telemetry.displayWpm < telemetry.preset.minWpm) return 'SPEED UP';
     return 'TARGET ZONE';
   }
 
@@ -146,10 +146,10 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     if (telemetry.totalWords == 0 && telemetry.displayWpm == 0) {
       return neutralAccent;
     }
-    if (telemetry.displayWpm > telemetry.profile.maxWpm) {
+    if (telemetry.displayWpm > telemetry.preset.maxWpm) {
       return AppColors.paceRushRed;
     }
-    if (telemetry.displayWpm < telemetry.profile.minWpm) {
+    if (telemetry.displayWpm < telemetry.preset.minWpm) {
       return AppColors.paceSlowBlue;
     }
     return AppColors.paceTargetGreen;
@@ -165,14 +165,14 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
   HudSessionSummary _buildSummary(TelemetryEngineState telemetry) {
     final stats = TelemetryCalculator.computeSessionStats(
       points: telemetry.telemetryPoints,
-      profile: telemetry.profile,
+      preset: telemetry.preset,
       totalWords: telemetry.totalWords,
       elapsedSeconds: telemetry.elapsedSeconds,
       fallbackWpm: telemetry.smoothedWpm,
     );
 
     return HudSessionSummary(
-      profile: telemetry.profile.toTargetProfile(),
+      preset: telemetry.preset.toTargetPreset(),
       elapsed: Duration(seconds: telemetry.elapsedSeconds),
       finalWpm: telemetry.displayWpm,
       averageWpm: stats.averageWpm.round(),
@@ -335,9 +335,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     final secondaryText =
         isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
 
-    final timeReadout = telemetry.profile.isOpenEnded
+    final timeReadout = telemetry.preset.isOpenEnded
         ? _formatSeconds(telemetry.elapsedSeconds)
-        : '${_formatSeconds(telemetry.elapsedSeconds)} / ${_formatSeconds(telemetry.profile.targetDurationSeconds)}';
+        : '${_formatSeconds(telemetry.elapsedSeconds)} / ${_formatSeconds(telemetry.preset.targetDurationSeconds)}';
     final inZoneReadout = telemetry.paceConsistencyScore == null
         ? '--%'
         : '${telemetry.paceConsistencyScore!.round()}%';
@@ -541,7 +541,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
           ),
           const SizedBox(height: 4),
           Text(
-            telemetry.profile.title,
+            telemetry.preset.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -699,9 +699,9 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
           return CustomPaint(
             painter: TachometerPainter(
               wpm: animatedWpm,
-              minWpm: telemetry.profile.minWpm,
-              maxWpm: telemetry.profile.maxWpm,
-              rushThreshold: telemetry.profile.rushThreshold,
+              minWpm: telemetry.preset.minWpm,
+              maxWpm: telemetry.preset.maxWpm,
+              rushThreshold: telemetry.preset.rushThreshold,
               activeColor: statusColor,
               trackColor: trackColor,
               needleColor: primaryText,
@@ -1005,7 +1005,7 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
             children: [
               Flexible(
                 child: Text(
-                  'Target: ${telemetry.profile.minWpm}–${telemetry.profile.maxWpm} WPM',
+                  'Target: ${telemetry.preset.minWpm}–${telemetry.preset.maxWpm} WPM',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13.5,

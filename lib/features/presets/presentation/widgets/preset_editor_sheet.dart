@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/models/target_profile.dart';
+import '../../../../core/models/target_preset.dart';
 import '../../../../core/theme/hud_colors.dart';
 import '../../../../core/widgets/pacing_spectrum_bar.dart';
-import '../../domain/speech_profile.dart';
-import '../providers/profile_providers.dart';
+import '../../domain/speech_preset.dart';
+import '../providers/preset_providers.dart';
 
-Future<SpeechProfile?> showProfileEditorSheet(
+Future<SpeechPreset?> showPresetEditorSheet(
   BuildContext context, {
-  SpeechProfile? initialProfile,
+  SpeechPreset? initialPreset,
 }) {
-  return showModalBottomSheet<SpeechProfile>(
+  return showModalBottomSheet<SpeechPreset>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => ProfileEditorSheet(initialProfile: initialProfile),
+    builder: (_) => PresetEditorSheet(initialPreset: initialPreset),
   );
 }
 
@@ -36,15 +36,15 @@ class _QuickFillPreset {
   });
 }
 
-class ProfileEditorSheet extends ConsumerStatefulWidget {
-  static const Key titleFieldKey = Key('profile_editor_title_field');
-  static const Key minWpmFieldKey = Key('profile_editor_min_wpm_field');
-  static const Key maxWpmFieldKey = Key('profile_editor_max_wpm_field');
-  static const Key rushFieldKey = Key('profile_editor_rush_field');
-  static const Key durationFieldKey = Key('profile_editor_duration_field');
-  static const Key durationToggleKey = Key('profile_editor_duration_toggle');
-  static const Key setActiveSwitchKey = Key('profile_editor_set_active_switch');
-  static const Key submitButtonKey = Key('profile_editor_submit_button');
+class PresetEditorSheet extends ConsumerStatefulWidget {
+  static const Key titleFieldKey = Key('preset_editor_title_field');
+  static const Key minWpmFieldKey = Key('preset_editor_min_wpm_field');
+  static const Key maxWpmFieldKey = Key('preset_editor_max_wpm_field');
+  static const Key rushFieldKey = Key('preset_editor_rush_field');
+  static const Key durationFieldKey = Key('preset_editor_duration_field');
+  static const Key durationToggleKey = Key('preset_editor_duration_toggle');
+  static const Key setActiveSwitchKey = Key('preset_editor_set_active_switch');
+  static const Key submitButtonKey = Key('preset_editor_submit_button');
 
   static const List<_QuickFillPreset> _quickFillPresets = [
     _QuickFillPreset(
@@ -77,20 +77,20 @@ class ProfileEditorSheet extends ConsumerStatefulWidget {
     ),
   ];
 
-  final SpeechProfile? initialProfile;
+  final SpeechPreset? initialPreset;
 
-  const ProfileEditorSheet({
+  const PresetEditorSheet({
     super.key,
-    this.initialProfile,
+    this.initialPreset,
   });
 
-  bool get isEditing => initialProfile != null;
+  bool get isEditing => initialPreset != null;
 
   @override
-  ConsumerState<ProfileEditorSheet> createState() => _ProfileEditorSheetState();
+  ConsumerState<PresetEditorSheet> createState() => _PresetEditorSheetState();
 }
 
-class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
+class _PresetEditorSheetState extends ConsumerState<PresetEditorSheet> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _minWpmController;
@@ -106,7 +106,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
   @override
   void initState() {
     super.initState();
-    final initial = widget.initialProfile;
+    final initial = widget.initialPreset;
     _hasTargetDuration = initial == null || !initial.isOpenEnded;
     _titleController = TextEditingController(text: initial?.title ?? '');
     _minWpmController = TextEditingController(
@@ -174,7 +174,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     HapticFeedback.selectionClick();
     final currentTitle = _titleController.text.trim();
     final matchesPresetOrEmpty = currentTitle.isEmpty ||
-        ProfileEditorSheet._quickFillPresets.any(
+        PresetEditorSheet._quickFillPresets.any(
           (p) => p.label.toLowerCase() == currentTitle.toLowerCase(),
         );
     if (matchesPresetOrEmpty) {
@@ -283,11 +283,11 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
         : 0;
 
     try {
-      final notifier = ref.read(activeProfileProvider.notifier);
-      late final SpeechProfile saved;
+      final notifier = ref.read(activePresetProvider.notifier);
+      late final SpeechPreset saved;
 
       if (widget.isEditing) {
-        final initial = widget.initialProfile!;
+        final initial = widget.initialPreset!;
         final updatedDraft = initial.copyWith(
           title: title,
           minWpm: minWpm,
@@ -295,13 +295,13 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
           rushThreshold: rushThreshold,
           targetDurationSeconds: durationMinutes * 60,
         );
-        saved = await notifier.updateProfile(
+        saved = await notifier.updatePreset(
           updatedDraft,
           setActive: initial.isActive ? true : (_setAsActive ? true : null),
         );
       } else {
-        saved = await notifier.createProfile(
-          TargetProfile(
+        saved = await notifier.createPreset(
+          TargetPreset(
             title: title,
             minWpm: minWpm,
             maxWpm: maxWpm,
@@ -327,10 +327,10 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     final colors = context.colors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final sheetBg = isDark ? AppColors.darkLevel3 : AppColors.lightLevel3;
-    final profilesAsync = ref.watch(profilesListProvider);
-    final existingProfiles = profilesAsync.value ?? const <SpeechProfile>[];
+    final presetsAsync = ref.watch(presetsListProvider);
+    final existingPresets = presetsAsync.value ?? const <SpeechPreset>[];
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    final bool lockedActive = widget.initialProfile?.isActive ?? false;
+    final bool lockedActive = widget.initialPreset?.isActive ?? false;
 
     return Padding(
       padding: EdgeInsets.only(bottom: keyboardInset),
@@ -373,8 +373,8 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                           children: [
                             Text(
                               widget.isEditing
-                                  ? 'Edit Speech Profile'
-                                  : 'New Speech Profile',
+                                  ? 'Edit Speech Preset'
+                                  : 'New Speech Preset',
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
@@ -422,7 +422,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: ProfileEditorSheet._quickFillPresets
+                      children: PresetEditorSheet._quickFillPresets
                           .map((preset) {
                         return ActionChip(
                           backgroundColor: colors.surfaceLevel2,
@@ -442,9 +442,9 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                   ],
                   const SizedBox(height: 16),
                   _EditorLabeledField(
-                    label: 'Profile Title',
+                    label: 'Preset Title',
                     child: TextFormField(
-                      key: ProfileEditorSheet.titleFieldKey,
+                      key: PresetEditorSheet.titleFieldKey,
                       controller: _titleController,
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
@@ -457,16 +457,16 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                       validator: (value) {
                         final trimmed = value?.trim() ?? '';
                         if (trimmed.isEmpty) {
-                          return 'Please enter a profile title.';
+                          return 'Please enter a preset title.';
                         }
-                        final duplicate = existingProfiles.any(
+                        final duplicate = existingPresets.any(
                           (p) =>
-                              p.id != widget.initialProfile?.id &&
+                              p.id != widget.initialPreset?.id &&
                               p.title.trim().toLowerCase() ==
                                   trimmed.toLowerCase(),
                         );
                         if (duplicate) {
-                          return 'A profile with this title already exists.';
+                          return 'A preset with this title already exists.';
                         }
                         return null;
                       },
@@ -518,7 +518,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                               ),
                             ),
                             Switch.adaptive(
-                              key: ProfileEditorSheet.durationToggleKey,
+                              key: PresetEditorSheet.durationToggleKey,
                               value: _hasTargetDuration,
                               activeTrackColor: colors.brandPrimary,
                               onChanged: (value) {
@@ -567,7 +567,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                               SizedBox(
                                 width: 72,
                                 child: _buildNumberField(
-                                  fieldKey: ProfileEditorSheet.durationFieldKey,
+                                  fieldKey: PresetEditorSheet.durationFieldKey,
                                   controller: _durationController,
                                   colors: colors,
                                   hint: '10',
@@ -607,7 +607,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Set as active profile',
+                              'Set as active preset',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
@@ -616,7 +616,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                             ),
                           ),
                           Switch.adaptive(
-                            key: ProfileEditorSheet.setActiveSwitchKey,
+                            key: PresetEditorSheet.setActiveSwitchKey,
                             value: _setAsActive,
                             activeTrackColor: colors.brandPrimary,
                             onChanged: (value) {
@@ -632,9 +632,9 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      key: ProfileEditorSheet.submitButtonKey,
+                      key: PresetEditorSheet.submitButtonKey,
                       onPressed: _isSaving ? null : _handleSave,
-                      child: const Text('Save Profile'),
+                      child: const Text('Save Preset'),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -745,7 +745,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
             accentColor: colors.paceSlow,
             onSliderChanged: (v) => _setMinWpm(v.round()),
             field: _buildNumberField(
-              fieldKey: ProfileEditorSheet.minWpmFieldKey,
+              fieldKey: PresetEditorSheet.minWpmFieldKey,
               controller: _minWpmController,
               colors: colors,
               hint: '130',
@@ -763,7 +763,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
             accentColor: colors.paceTarget,
             onSliderChanged: (v) => _setMaxWpm(v.round()),
             field: _buildNumberField(
-              fieldKey: ProfileEditorSheet.maxWpmFieldKey,
+              fieldKey: PresetEditorSheet.maxWpmFieldKey,
               controller: _maxWpmController,
               colors: colors,
               hint: '155',
@@ -781,7 +781,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
             accentColor: colors.paceRush,
             onSliderChanged: (v) => _setRushWpm(v.round()),
             field: _buildNumberField(
-              fieldKey: ProfileEditorSheet.rushFieldKey,
+              fieldKey: PresetEditorSheet.rushFieldKey,
               controller: _rushController,
               colors: colors,
               hint: '170',

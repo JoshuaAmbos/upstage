@@ -12,7 +12,8 @@ class AppPrefsKeys {
   static const String themeMode = 'upstage_theme_mode';
   static const String darkStageHudMode = 'upstage_dark_stage_hud_mode';
   static const String onboardingCompleted = 'upstage_onboarding_completed';
-  static const String activeProfileId = 'upstage_active_profile_id';
+  static const String activePresetId = 'upstage_active_preset_id';
+  static const String legacyActiveProfileId = 'upstage_active_profile_id';
   static const String prefsSyncPending = 'upstage_prefs_sync_pending';
   static const String scheduledAutoSync = 'upstage_scheduled_auto_sync';
   static const String showTranscriptInSessions =
@@ -29,7 +30,7 @@ class AppPrefsCache {
   static ThemeMode? themeMode;
   static bool darkStageHudMode = false;
   static bool onboardingCompleted = false;
-  static String? activeProfileId;
+  static String? activePresetId;
   static bool prefsSyncPending = false;
   static bool scheduledAutoSync = true;
   static bool showTranscriptInSessions = false;
@@ -90,7 +91,8 @@ class AppPrefsCache {
     try {
       final prefs = await SharedPreferences.getInstance();
       speakerName = prefs.getString(AppPrefsKeys.speakerName)?.trim();
-      activeProfileId = prefs.getString(AppPrefsKeys.activeProfileId);
+      activePresetId = prefs.getString(AppPrefsKeys.activePresetId) ??
+          prefs.getString(AppPrefsKeys.legacyActiveProfileId);
       darkStageHudMode =
           prefs.getBool(AppPrefsKeys.darkStageHudMode) ?? false;
       onboardingCompleted =
@@ -119,7 +121,7 @@ class AppPrefsCache {
     themeMode = null;
     darkStageHudMode = false;
     onboardingCompleted = false;
-    activeProfileId = null;
+    activePresetId = null;
     prefsSyncPending = false;
     scheduledAutoSync = true;
     showTranscriptInSessions = false;
@@ -147,13 +149,14 @@ class PrefsSyncStore {
   static Future<void> clearUserOwnedPrefs() async {
     bumpMutationVersion();
     AppPrefsCache.speakerName = null;
-    AppPrefsCache.activeProfileId = null;
+    AppPrefsCache.activePresetId = null;
     AppPrefsCache.userAvatar = UserAvatar.none;
     AppPrefsCache.prefsSyncPending = false;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(AppPrefsKeys.speakerName);
-      await prefs.remove(AppPrefsKeys.activeProfileId);
+      await prefs.remove(AppPrefsKeys.activePresetId);
+      await prefs.remove(AppPrefsKeys.legacyActiveProfileId);
       await prefs.remove(AppPrefsKeys.avatarType);
       await prefs.remove(AppPrefsKeys.avatarAssetPath);
       await prefs.remove(AppPrefsKeys.avatarLocalPath);
@@ -184,7 +187,7 @@ class PrefsSyncStore {
 
   static Future<Map<String, Object?>> snapshot() async {
     String? speakerName = AppPrefsCache.speakerName;
-    String? activeProfileId = AppPrefsCache.activeProfileId;
+    String? activePresetId = AppPrefsCache.activePresetId;
     bool darkStageHud = AppPrefsCache.darkStageHudMode;
     UserAvatar avatar = AppPrefsCache.userAvatar;
     String themeStr = switch (AppPrefsCache.themeMode) {
@@ -196,7 +199,9 @@ class PrefsSyncStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       speakerName = prefs.getString(AppPrefsKeys.speakerName)?.trim() ?? speakerName;
-      activeProfileId = prefs.getString(AppPrefsKeys.activeProfileId) ?? activeProfileId;
+      activePresetId = prefs.getString(AppPrefsKeys.activePresetId) ??
+          prefs.getString(AppPrefsKeys.legacyActiveProfileId) ??
+          activePresetId;
       darkStageHud = prefs.getBool(AppPrefsKeys.darkStageHudMode) ?? darkStageHud;
       themeStr = prefs.getString(AppPrefsKeys.themeMode) ?? themeStr;
       avatar = AppPrefsCache._avatarFromPrefs(prefs);
@@ -207,7 +212,7 @@ class PrefsSyncStore {
       'speaker_name': (speakerName?.isNotEmpty ?? false) ? speakerName : null,
       'theme_mode': themeStr,
       'dark_stage_hud_mode': darkStageHud,
-      'active_profile_id': activeProfileId,
+      'active_preset_id': activePresetId,
       if (avatar.toSyncString() != null) 'avatar_ref': avatar.toSyncString(),
     };
   }
@@ -216,7 +221,7 @@ class PrefsSyncStore {
     String? speakerName,
     String? themeMode,
     bool? darkStageHudMode,
-    String? activeProfileId,
+    String? activePresetId,
     UserAvatar? avatar,
   }) async {
     try {
@@ -238,9 +243,9 @@ class PrefsSyncStore {
         AppPrefsCache.darkStageHudMode = darkStageHudMode;
         await prefs.setBool(AppPrefsKeys.darkStageHudMode, darkStageHudMode);
       }
-      if (activeProfileId != null && activeProfileId.isNotEmpty) {
-        AppPrefsCache.activeProfileId = activeProfileId;
-        await prefs.setString(AppPrefsKeys.activeProfileId, activeProfileId);
+      if (activePresetId != null && activePresetId.isNotEmpty) {
+        AppPrefsCache.activePresetId = activePresetId;
+        await prefs.setString(AppPrefsKeys.activePresetId, activePresetId);
       }
       if (avatar != null) {
         await AppPrefsCache.persistAvatarToPrefs(
@@ -254,16 +259,17 @@ class PrefsSyncStore {
   }
 }
 
-class ActiveProfileIdStore {
-  const ActiveProfileIdStore._();
+class ActivePresetIdStore {
+  const ActivePresetIdStore._();
 
   static Future<String?> read() async {
-    final cached = AppPrefsCache.activeProfileId;
+    final cached = AppPrefsCache.activePresetId;
     if (cached != null) return cached;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getString(AppPrefsKeys.activeProfileId);
-      AppPrefsCache.activeProfileId = stored;
+      final stored = prefs.getString(AppPrefsKeys.activePresetId) ??
+          prefs.getString(AppPrefsKeys.legacyActiveProfileId);
+      AppPrefsCache.activePresetId = stored;
       return stored;
     } catch (_) {
       return null;
@@ -271,18 +277,18 @@ class ActiveProfileIdStore {
   }
 
   static Future<void> write(
-    String profileId, {
+    String presetId, {
     bool markSyncPending = true,
   }) async {
-    final changed = AppPrefsCache.activeProfileId != profileId;
-    AppPrefsCache.activeProfileId = profileId;
+    final changed = AppPrefsCache.activePresetId != presetId;
+    AppPrefsCache.activePresetId = presetId;
     if (markSyncPending && changed) {
       AppPrefsCache.prefsSyncPending = true;
       PrefsSyncStore.bumpMutationVersion();
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(AppPrefsKeys.activeProfileId, profileId);
+      await prefs.setString(AppPrefsKeys.activePresetId, presetId);
       if (markSyncPending && changed) {
         await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
       }
@@ -421,40 +427,6 @@ class ScheduledAutoSyncNotifier extends Notifier<bool> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(AppPrefsKeys.scheduledAutoSync, enabled);
-    } catch (_) {}
-  }
-}
-
-final showTranscriptInSessionsProvider =
-    NotifierProvider<ShowTranscriptInSessionsNotifier, bool>(
-  ShowTranscriptInSessionsNotifier.new,
-);
-
-class ShowTranscriptInSessionsNotifier extends Notifier<bool> {
-  @override
-  bool build() {
-    _loadPersisted();
-    return AppPrefsCache.showTranscriptInSessions;
-  }
-
-  Future<void> _loadPersisted() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getBool(AppPrefsKeys.showTranscriptInSessions);
-      if (saved == null) return;
-      AppPrefsCache.showTranscriptInSessions = saved;
-      if (state != saved) {
-        state = saved;
-      }
-    } catch (_) {}
-  }
-
-  Future<void> setEnabled(bool enabled) async {
-    AppPrefsCache.showTranscriptInSessions = enabled;
-    state = enabled;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(AppPrefsKeys.showTranscriptInSessions, enabled);
     } catch (_) {}
   }
 }
@@ -640,3 +612,39 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
     } catch (_) {}
   }
 }
+
+
+final showTranscriptInSessionsProvider =
+    NotifierProvider<ShowTranscriptInSessionsNotifier, bool>(
+  ShowTranscriptInSessionsNotifier.new,
+);
+
+class ShowTranscriptInSessionsNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    _loadPersisted();
+    return AppPrefsCache.showTranscriptInSessions;
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(AppPrefsKeys.showTranscriptInSessions);
+      if (saved == null) return;
+      AppPrefsCache.showTranscriptInSessions = saved;
+      if (state != saved) {
+        state = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    AppPrefsCache.showTranscriptInSessions = enabled;
+    state = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppPrefsKeys.showTranscriptInSessions, enabled);
+    } catch (_) {}
+  }
+}
+

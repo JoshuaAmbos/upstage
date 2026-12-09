@@ -195,12 +195,12 @@ class _SupabaseAuthSheetState extends State<_SupabaseAuthSheet> {
       headerIcon = Icons.verified_user_outlined;
       headerTitle = 'Link Email & Password';
       headerSubtitle =
-          'Back up your speech profiles and rehearsal logs across devices.';
+          'Back up your speech presets and rehearsal logs across devices.';
     } else {
       headerIcon = Icons.login_rounded;
       headerTitle = 'Sign In to Upstage';
       headerSubtitle =
-          'Restore your saved speech profiles and rehearsal history.';
+          'Restore your saved speech presets and rehearsal history.';
     }
 
     return _AuthSheetContainer(

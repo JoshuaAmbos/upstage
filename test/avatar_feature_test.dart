@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:cce106_upstage/core/constants/app_assets.dart';
 import 'package:cce106_upstage/core/database/db_helper.dart';
 import 'package:cce106_upstage/core/database/tables.dart';
-import 'package:cce106_upstage/core/models/target_profile.dart';
+import 'package:cce106_upstage/core/models/target_preset.dart';
 import 'package:cce106_upstage/core/models/user_avatar.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/providers/auth_provider.dart';
@@ -17,10 +17,10 @@ import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/widgets/avatar_picker_sheet.dart';
-import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
-import 'package:cce106_upstage/features/profiles/presentation/profiles_screen.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
-import 'package:cce106_upstage/features/profiles/presentation/widgets/profile_editor_sheet.dart';
+import 'package:cce106_upstage/features/presets/domain/speech_preset.dart';
+import 'package:cce106_upstage/features/presets/presentation/presets_screen.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
+import 'package:cce106_upstage/features/presets/presentation/widgets/preset_editor_sheet.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/sessions/presentation/widgets/session_detail_sheet.dart';
 import 'package:cce106_upstage/screens/onboarding/onboarding_ready_screen.dart';
@@ -365,7 +365,7 @@ void main() {
           home: Scaffold(
             body: OnboardingReadyStep(
               speakerName: 'Josh',
-              profile: TargetProfile.presets.first,
+              preset: TargetPreset.presets.first,
             ),
           ),
         ),
@@ -407,10 +407,10 @@ void main() {
       avatar: UserAvatar.preset(AppAssets.userAvatars[4]),
     );
 
-    final profile = SpeechProfile.defaultCapstone();
+    final preset = SpeechPreset.defaultCapstone();
     final session = RehearsalSession(
       id: 'summary_card_run_1',
-      profileId: profile.id,
+      presetId: preset.id,
       startTimestamp: 1700000100000,
       actualDurationSeconds: 90,
       totalWords: 210,
@@ -428,7 +428,7 @@ void main() {
           home: Scaffold(
             body: SessionDetailSheet(
               session: session,
-              profile: profile,
+              preset: preset,
             ),
           ),
         ),
@@ -453,13 +453,13 @@ void main() {
     expect(clipboardText, contains('140 WPM'));
   });
 
-  testWidgets('ProfileEditorSheet does not expose Speech Profile badge and saves cleanly',
+  testWidgets('PresetEditorSheet does not expose Speech Profile badge and saves cleanly',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    expect(DbTables.databaseVersion, 4);
+    expect(DbTables.databaseVersion, 5);
     final db = await _openTestDb();
     addTearDown(db.close);
 
@@ -468,30 +468,30 @@ void main() {
         overrides: [dbHelperProvider.overrideWithValue(db)],
         child: MaterialApp(
           theme: AppTheme.darkTheme,
-          home: const Scaffold(body: ProfilesScreen()),
+          home: const Scaffold(body: PresetsScreen()),
         ),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.byKey(ProfilesScreen.createProfileButtonKey));
+    await tester.tap(find.byKey(PresetsScreen.createPresetButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Profile Badge'), findsNothing);
 
     await tester.enterText(
-      find.byKey(ProfileEditorSheet.titleFieldKey),
+      find.byKey(PresetEditorSheet.titleFieldKey),
       'Board Pitch',
     );
-    await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.ensureVisible(find.byKey(PresetEditorSheet.submitButtonKey));
+    await tester.tap(find.byKey(PresetEditorSheet.submitButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    final profiles = await db.getAllProfiles();
-    expect(profiles.any((p) => p.title == 'Board Pitch'), isTrue);
+    final presets = await db.getAllPresets();
+    expect(presets.any((p) => p.title == 'Board Pitch'), isTrue);
   });
 
   test('UserAvatarNotifier schedules sync on preset, custom, and clear updates',
@@ -530,7 +530,7 @@ void main() {
     expect(container.read(userAvatarProvider), UserAvatar.none);
   });
 
-  test('ActiveProfileNotifier.build hydrates activeProfileId without dirtying prefsSyncPending',
+  test('ActivePresetNotifier.build hydrates activePresetId without dirtying prefsSyncPending',
       () async {
     final db = await _openTestDb();
     addTearDown(db.close);
@@ -540,8 +540,8 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final active = await container.read(activeProfileProvider.future);
-    expect(AppPrefsCache.activeProfileId, active.id);
+    final active = await container.read(activePresetProvider.future);
+    expect(AppPrefsCache.activePresetId, active.id);
     expect(await PrefsSyncStore.isPending(), isFalse);
   });
 
@@ -647,7 +647,7 @@ void main() {
 
     final remoteStorage = <String, Uint8List>{};
     final remotePrefsByUser = <String, Map<String, dynamic>>{};
-    final remoteProfilesByUser = <String, List<Map<String, dynamic>>>{};
+    final remotePresetsByUser = <String, List<Map<String, dynamic>>>{};
 
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
@@ -657,10 +657,10 @@ void main() {
       final bodyBytes = await req.fold<List<int>>([], (a, b) => a..addAll(b));
       final bodyStr = utf8.decode(bodyBytes, allowMalformed: true);
 
-      if (path.startsWith('/rest/v1/speech_profiles')) {
+      if (path.startsWith('/rest/v1/speech_presets')) {
         final userId = req.uri.queryParameters['user_id']?.replaceFirst('eq.', '');
         if (req.method == 'GET') {
-          final rows = remoteProfilesByUser[userId] ?? const [];
+          final rows = remotePresetsByUser[userId] ?? const [];
           req.response
             ..statusCode = 200
             ..headers.contentType = ContentType.json
@@ -670,7 +670,7 @@ void main() {
           for (final item in decoded) {
             final row = Map<String, dynamic>.from(item as Map);
             final uid = row['user_id'] as String;
-            final list = remoteProfilesByUser.putIfAbsent(uid, () => []);
+            final list = remotePresetsByUser.putIfAbsent(uid, () => []);
             list.removeWhere((e) => e['id'] == row['id']);
             list.add(row);
           }
@@ -844,7 +844,7 @@ void main() {
       'speaker_name': 'Linked Speaker',
       'theme_mode': 'dark',
       'dark_stage_hud_mode': true,
-      'active_profile_id': SpeechProfile.defaultCapstoneId,
+      'active_preset_id': SpeechPreset.defaultCapstoneId,
       'avatar_ref': 'storage:linked-9/avatar_remote.jpg',
     };
 
@@ -873,13 +873,13 @@ void main() {
       }),
     );
 
-    // Simulate switching account + hydrating activeProfileProvider before sync.
+    // Simulate switching account + hydrating activePresetProvider before sync.
     await container
         .read(authControllerProvider)
         .resetLocalDataIfUserChanged('guest-1', 'linked-9');
     activeClient = linkedClient;
     container.invalidate(syncSupabaseClientProvider);
-    await container.read(activeProfileProvider.future);
+    await container.read(activePresetProvider.future);
     expect(await PrefsSyncStore.isPending(), isFalse);
 
     final linkedOk = await container.read(syncServiceProvider).syncAll();

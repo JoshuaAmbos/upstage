@@ -4,8 +4,8 @@ import 'package:cce106_upstage/core/providers/auth_provider.dart';
 import 'package:cce106_upstage/core/services/sync_service.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/widgets/supabase_auth_dialog.dart';
-import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/presets/domain/speech_preset.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -202,9 +202,9 @@ void main() {
     final db = await _openTestDb();
     addTearDown(db.close);
 
-    await db.saveProfile(
-      SpeechProfile(
-        id: 'guest_profile',
+    await db.savePreset(
+      SpeechPreset(
+        id: 'guest_preset',
         title: 'Guest Draft',
         minWpm: 120,
         maxWpm: 145,
@@ -221,14 +221,14 @@ void main() {
 
     final auth = container.read(authControllerProvider);
 
-    // Same user ID -> keeps local profile.
+    // Same user ID -> keeps local preset.
     await auth.resetLocalDataIfUserChanged('user_a', 'user_a');
-    expect((await db.getAllProfiles()).any((p) => p.id == 'guest_profile'),
+    expect((await db.getAllPresets()).any((p) => p.id == 'guest_preset'),
         isTrue);
 
     // Different user ID (e.g. anonymous -> recovered account) -> resets local data.
     await auth.resetLocalDataIfUserChanged('anon_1', 'perm_2');
-    expect((await db.getAllProfiles()).any((p) => p.id == 'guest_profile'),
+    expect((await db.getAllPresets()).any((p) => p.id == 'guest_preset'),
         isFalse);
   });
 }

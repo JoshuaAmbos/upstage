@@ -134,7 +134,7 @@ class _SettingsScreenBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'When cloud backup is enabled, your speech profiles, rehearsal summaries, pacing telemetry, and app preferences are stored securely via Supabase under your account.',
+                  'When cloud backup is enabled, your speech presets, rehearsal summaries, pacing telemetry, and app preferences are stored securely via Supabase under your account.',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.45,
@@ -152,7 +152,7 @@ class _SettingsScreenBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Upstage is provided "as is" without warranty of any kind. You retain ownership of all rehearsal data and may sign out or delete profiles and sessions at any time.',
+                  'Upstage is provided "as is" without warranty of any kind. You retain ownership of all rehearsal data and may sign out or delete presets and sessions at any time.',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.45,
@@ -680,7 +680,7 @@ class _AccountBackupCard extends StatelessWidget {
               ),
             ),
             subtitle: Text(
-              'Sync profiles and sessions across devices with Pro',
+              'Sync presets and sessions across devices with Pro',
               style: TextStyle(
                 fontSize: 12,
                 color: colors.textMuted,
@@ -945,8 +945,8 @@ class _PlanPrototypeCard extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           isPro
-                              ? 'Unlimited profiles, history, Dark Stage HUD & sync'
-                              : '2 profiles • 5 recent runs • Local storage',
+                              ? 'Unlimited presets, history, Dark Stage HUD & sync'
+                              : '2 presets • 5 recent runs • Local storage',
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.textMuted,

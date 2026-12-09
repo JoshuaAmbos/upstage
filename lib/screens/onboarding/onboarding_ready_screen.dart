@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/models/target_profile.dart';
+import '../../core/models/target_preset.dart';
 import '../../core/providers/app_preferences_provider.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../core/widgets/pacing_spectrum_bar.dart';
 import '../../core/widgets/speaker_avatar.dart';
 import '../../features/home/presentation/main_shell.dart';
-import '../../features/profiles/presentation/providers/profile_providers.dart';
+import '../../features/presets/presentation/providers/preset_providers.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
 
@@ -14,12 +14,12 @@ class OnboardingReadyStep extends StatelessWidget {
   static const Key stagePassAvatarKey = Key('onboarding_stage_pass_avatar');
 
   final String speakerName;
-  final TargetProfile profile;
+  final TargetPreset preset;
 
   const OnboardingReadyStep({
     super.key,
     required this.speakerName,
-    required this.profile,
+    required this.preset,
   });
 
   @override
@@ -27,7 +27,7 @@ class OnboardingReadyStep extends StatelessWidget {
     return EnsureProviderScope(
       child: _OnboardingReadyStepContent(
         speakerName: speakerName,
-        profile: profile,
+        preset: preset,
       ),
     );
   }
@@ -35,11 +35,11 @@ class OnboardingReadyStep extends StatelessWidget {
 
 class _OnboardingReadyStepContent extends ConsumerStatefulWidget {
   final String speakerName;
-  final TargetProfile profile;
+  final TargetPreset preset;
 
   const _OnboardingReadyStepContent({
     required this.speakerName,
-    required this.profile,
+    required this.preset,
   });
 
   @override
@@ -75,7 +75,7 @@ class _OnboardingReadyStepContentState
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final profile = widget.profile;
+    final preset = widget.preset;
     final userAvatar = ref.watch(userAvatarProvider);
     final trimmedName = widget.speakerName.trim();
     final speakerInitial = trimmedName.isNotEmpty
@@ -160,7 +160,7 @@ class _OnboardingReadyStepContentState
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  profile.title,
+                                  preset.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -189,9 +189,9 @@ class _OnboardingReadyStepContentState
                       ),
                       const SizedBox(height: 14),
                       PacingSpectrumBar(
-                        minWpm: profile.minWpm,
-                        maxWpm: profile.maxWpm,
-                        rushThreshold: profile.rushThreshold,
+                        minWpm: preset.minWpm,
+                        maxWpm: preset.maxWpm,
+                        rushThreshold: preset.rushThreshold,
                       ),
                       const SizedBox(height: 16),
                       Divider(
@@ -205,7 +205,7 @@ class _OnboardingReadyStepContentState
                           Expanded(
                             child: _StatPill(
                               label: 'Target WPM',
-                              value: '${profile.minWpm}–${profile.maxWpm}',
+                              value: '${preset.minWpm}–${preset.maxWpm}',
                               valueColor: colors.paceTarget,
                             ),
                           ),
@@ -213,14 +213,14 @@ class _OnboardingReadyStepContentState
                           Expanded(
                             child: _StatPill(
                               label: 'Duration',
-                              value: profile.formattedDuration,
+                              value: preset.formattedDuration,
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: _StatPill(
                               label: 'Rush Limit',
-                              value: profile.rushThresholdLabel,
+                              value: preset.rushThresholdLabel,
                               valueColor: colors.paceRush,
                             ),
                           ),
@@ -265,13 +265,13 @@ class _OnboardingReadyStepContentState
 
 class OnboardingReadyScreen extends StatelessWidget {
   final String speakerName;
-  final TargetProfile profile;
+  final TargetPreset preset;
   final VoidCallback? onComplete;
 
   const OnboardingReadyScreen({
     super.key,
     required this.speakerName,
-    required this.profile,
+    required this.preset,
     this.onComplete,
   });
 
@@ -280,7 +280,7 @@ class OnboardingReadyScreen extends StatelessWidget {
     return EnsureProviderScope(
       child: _OnboardingReadyScreenBody(
         speakerName: speakerName,
-        profile: profile,
+        preset: preset,
         onComplete: onComplete,
       ),
     );
@@ -289,12 +289,12 @@ class OnboardingReadyScreen extends StatelessWidget {
 
 class _OnboardingReadyScreenBody extends ConsumerWidget {
   final String speakerName;
-  final TargetProfile profile;
+  final TargetPreset preset;
   final VoidCallback? onComplete;
 
   const _OnboardingReadyScreenBody({
     required this.speakerName,
-    required this.profile,
+    required this.preset,
     this.onComplete,
   });
 
@@ -312,7 +312,7 @@ class _OnboardingReadyScreenBody extends ConsumerWidget {
             Expanded(
               child: OnboardingReadyStep(
                 speakerName: speakerName,
-                profile: profile,
+                preset: preset,
               ),
             ),
             Padding(
@@ -325,14 +325,14 @@ class _OnboardingReadyScreenBody extends ConsumerWidget {
                           .read(speakerNameProvider.notifier)
                           .markOnboardingCompleted(speakerName);
                       await ref
-                          .read(activeProfileProvider.notifier)
-                          .saveOnboardingProfile(profile);
+                          .read(activePresetProvider.notifier)
+                          .saveOnboardingPreset(preset);
                       if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute(
                           builder: (_) => MainShell(
                             speakerName: speakerName,
-                            activeProfile: profile,
+                            activePreset: preset,
                           ),
                         ),
                         (route) => false,

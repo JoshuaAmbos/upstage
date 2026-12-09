@@ -1,12 +1,12 @@
 import 'package:cce106_upstage/core/theme/app_theme.dart';
-import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
+import 'package:cce106_upstage/features/presets/domain/speech_preset.dart';
 import 'package:cce106_upstage/features/sessions/domain/telemetry_point.dart';
 import 'package:cce106_upstage/features/sessions/presentation/widgets/pacing_timeline_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final profile = SpeechProfile.defaultCapstone(createdAt: 1000);
+  final preset = SpeechPreset.defaultCapstone(createdAt: 1000);
   // minWpm: 130, maxWpm: 155, rushThreshold: 170
 
   test('PacingZoneBreakdown computes zone percentages and longest rush streak',
@@ -22,7 +22,7 @@ void main() {
       TelemetryPoint(secondOffset: 8, instantWpm: 172), // rush (1)
     ];
 
-    final breakdown = PacingZoneBreakdown.fromPoints(points, profile);
+    final breakdown = PacingZoneBreakdown.fromPoints(points, preset);
     // 7 active points: 1 slow, 3 target, 3 rush
     expect(breakdown.slowPercent, closeTo(100 / 7, 0.01));
     expect(breakdown.targetPercent, closeTo(300 / 7, 0.01));
@@ -49,7 +49,7 @@ void main() {
             padding: const EdgeInsets.all(16),
             child: PacingTimelineCard(
               points: points,
-              profile: profile,
+              preset: preset,
               durationSeconds: 5,
             ),
           ),
@@ -81,7 +81,7 @@ void main() {
         home: Scaffold(
           body: PacingTimelineCard(
             points: const [TelemetryPoint(secondOffset: 0, instantWpm: 135)],
-            profile: profile,
+            preset: preset,
             durationSeconds: 1,
           ),
         ),

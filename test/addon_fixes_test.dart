@@ -4,10 +4,10 @@ import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
 import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
-import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
-import 'package:cce106_upstage/features/profiles/presentation/profiles_screen.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
-import 'package:cce106_upstage/features/profiles/presentation/widgets/profile_editor_sheet.dart';
+import 'package:cce106_upstage/features/presets/domain/speech_preset.dart';
+import 'package:cce106_upstage/features/presets/presentation/presets_screen.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
+import 'package:cce106_upstage/features/presets/presentation/widgets/preset_editor_sheet.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/sessions/domain/telemetry_point.dart';
 import 'package:cce106_upstage/features/sessions/presentation/providers/session_providers.dart';
@@ -67,19 +67,19 @@ void main() {
     );
     await _pumpTransition(tester);
 
-    // Without sessions, tapping Avg WPM on Home navigates to Profiles tab.
+    // Without sessions, tapping Avg WPM on Home navigates to Presets tab.
     await tester.tap(find.byKey(HomeScreen.avgWpmCardKey));
     await _pumpTransition(tester);
-    expect(find.byType(ProfilesScreen), findsOneWidget);
+    expect(find.byType(PresetsScreen), findsOneWidget);
 
-    // Go to Me tab and test Saved Profiles & Completed Runs stat cards.
+    // Go to Me tab and test Saved Presets & Completed Runs stat cards.
     await tester.tap(find.text('Me'));
     await _pumpTransition(tester);
     expect(find.byType(MeScreen), findsOneWidget);
 
-    await tester.tap(find.byKey(MeScreen.savedProfilesCardKey));
+    await tester.tap(find.byKey(MeScreen.savedPresetsCardKey));
     await _pumpTransition(tester);
-    expect(find.byType(ProfilesScreen), findsOneWidget);
+    expect(find.byType(PresetsScreen), findsOneWidget);
 
     await tester.tap(find.text('Me'));
     await _pumpTransition(tester);
@@ -88,14 +88,14 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
 
     // Seed a recorded session via SessionRepository and verify Home stat cards open runs & detail sheets.
-    final active = await db.getActiveProfile();
+    final active = await db.getActivePreset();
     final container = ProviderScope.containerOf(
       tester.element(find.byType(HomeScreen)),
     );
     await container.read(sessionRepositoryProvider).saveSession(
           session: RehearsalSession(
             id: 'stat_card_run_1',
-            profileId: active.id,
+            presetId: active.id,
             startTimestamp: 1700000100000,
             actualDurationSeconds: 75,
             totalWords: 175,
@@ -149,10 +149,10 @@ void main() {
     addTearDown(db.close);
     AppPrefsCache.showTranscriptInSessions = true;
 
-    final profile = SpeechProfile.defaultCapstone();
+    final preset = SpeechPreset.defaultCapstone();
     final session = RehearsalSession(
       id: 'detail_ui_run_1',
-      profileId: profile.id,
+      presetId: preset.id,
       startTimestamp: 1700000100000,
       actualDurationSeconds: 60,
       totalWords: 140,
@@ -170,7 +170,7 @@ void main() {
           home: Scaffold(
             body: SessionDetailSheet(
               session: session,
-              profile: profile,
+              preset: preset,
             ),
           ),
         ),
@@ -201,7 +201,7 @@ void main() {
   });
 
   testWidgets(
-      'ProfileEditorSheet renders full-width 3-zone pacing validation without clipping on compact width',
+      'PresetEditorSheet renders full-width 3-zone pacing validation without clipping on compact width',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(320, 720);
     tester.view.devicePixelRatio = 1.0;
@@ -216,7 +216,7 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.darkTheme,
           home: const Scaffold(
-            body: ProfileEditorSheet(),
+            body: PresetEditorSheet(),
           ),
         ),
       ),
@@ -224,15 +224,15 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.byKey(ProfileEditorSheet.titleFieldKey),
+      find.byKey(PresetEditorSheet.titleFieldKey),
       'Compact Test',
     );
-    await tester.enterText(find.byKey(ProfileEditorSheet.minWpmFieldKey), '160');
-    await tester.enterText(find.byKey(ProfileEditorSheet.maxWpmFieldKey), '145');
-    await tester.enterText(find.byKey(ProfileEditorSheet.rushFieldKey), '140');
+    await tester.enterText(find.byKey(PresetEditorSheet.minWpmFieldKey), '160');
+    await tester.enterText(find.byKey(PresetEditorSheet.maxWpmFieldKey), '145');
+    await tester.enterText(find.byKey(PresetEditorSheet.rushFieldKey), '140');
 
-    await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.ensureVisible(find.byKey(PresetEditorSheet.submitButtonKey));
+    await tester.tap(find.byKey(PresetEditorSheet.submitButtonKey));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);

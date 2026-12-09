@@ -6,7 +6,7 @@ import '../../core/providers/app_preferences_provider.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../core/widgets/speaker_avatar.dart';
 import '../../features/me/presentation/widgets/avatar_picker_sheet.dart';
-import 'profile_setup_screen.dart';
+import 'preset_setup_screen.dart';
 import 'widgets/onboarding_route.dart';
 import 'widgets/onboarding_step_footer.dart';
 
@@ -320,7 +320,7 @@ class _WhatIsYourNameScreenState extends State<WhatIsYourNameScreen> {
     }
     Navigator.of(context).push(
       buildOnboardingRoute(
-        ProfileSetupScreen(speakerName: name),
+        PresetSetupScreen(speakerName: name),
       ),
     );
   }

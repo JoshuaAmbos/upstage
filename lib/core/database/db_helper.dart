@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
-import '../../features/profiles/domain/speech_profile.dart';
+import '../../features/presets/domain/speech_preset.dart';
 import '../../features/sessions/domain/rehearsal_session.dart';
 import '../../features/sessions/domain/telemetry_point.dart';
 import 'tables.dart';
@@ -21,17 +21,17 @@ class DbHelper {
   }
 
   static Future<void> createSchema(Database db, int version) async {
-    await db.execute(DbTables.createSpeechProfiles);
+    await db.execute(DbTables.createSpeechPresets);
     await db.execute(DbTables.createRehearsalSessions);
     await db.execute(DbTables.createTelemetryPoints);
     await db.execute(DbTables.createPendingDeletes);
-    await db.execute(DbTables.createSessionsProfileIndex);
+    await db.execute(DbTables.createSessionsPresetIndex);
     await db.execute(DbTables.createTelemetrySessionIndex);
 
-    final defaultProfile = SpeechProfile.defaultCapstone();
+    final defaultPreset = SpeechPreset.defaultCapstone();
     await db.insert(
-      DbTables.speechProfiles,
-      _withSyncPending(defaultProfile.toMap()),
+      DbTables.speechPresets,
+      _withSyncPending(defaultPreset.toMap()),
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
   }
@@ -43,10 +43,10 @@ class DbHelper {
   ) async {
     if (oldVersion < 2) {
       await db.execute(
-        'ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;',
+        'ALTER TABLE speech_profiles ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;',
       );
       await db.execute(
-        "ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'pending';",
+        "ALTER TABLE speech_profiles ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'pending';",
       );
       await db.execute(
         'ALTER TABLE ${DbTables.rehearsalSessions} ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;',
@@ -63,10 +63,28 @@ class DbHelper {
     }
     if (oldVersion < 4) {
       await db.execute(
-        'ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN avatar_ref TEXT;',
+        'ALTER TABLE speech_profiles ADD COLUMN avatar_ref TEXT;',
       );
       await db.execute(
-        'ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN local_image_path TEXT;',
+        'ALTER TABLE speech_profiles ADD COLUMN local_image_path TEXT;',
+      );
+    }
+    if (oldVersion < 5) {
+      await db.execute(
+        'ALTER TABLE speech_profiles RENAME TO ${DbTables.speechPresets};',
+      );
+      await db.execute(
+        'ALTER TABLE ${DbTables.rehearsalSessions} RENAME COLUMN profile_id TO preset_id;',
+      );
+      await db.execute(
+        'DROP INDEX IF EXISTS idx_rehearsal_sessions_profile_time;',
+      );
+      await db.execute(DbTables.createSessionsPresetIndex);
+      await db.update(
+        DbTables.pendingDeletes,
+        {'table_name': DbTables.speechPresets},
+        where: 'table_name = ?',
+        whereArgs: ['speech_profiles'],
       );
     }
   }
@@ -103,106 +121,106 @@ class DbHelper {
   }
 
   Future<void> _ensureSeededOnDb(Database db) async {
-    final rows = await db.query(DbTables.speechProfiles, limit: 1);
+    final rows = await db.query(DbTables.speechPresets, limit: 1);
     if (rows.isEmpty) {
       await db.insert(
-        DbTables.speechProfiles,
-        _withSyncPending(SpeechProfile.defaultCapstone().toMap()),
+        DbTables.speechPresets,
+        _withSyncPending(SpeechPreset.defaultCapstone().toMap()),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
   }
 
-  Future<List<SpeechProfile>> getAllProfiles() async {
+  Future<List<SpeechPreset>> getAllPresets() async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.getAllProfiles();
+      return _fallback.getAllPresets();
     }
     await _ensureSeededOnDb(db);
     final rows = await db.query(
-      DbTables.speechProfiles,
+      DbTables.speechPresets,
       orderBy: 'is_active DESC, created_at ASC',
     );
-    return rows.map(SpeechProfile.fromMap).toList();
+    return rows.map(SpeechPreset.fromMap).toList();
   }
 
-  Future<SpeechProfile> getActiveProfile() async {
+  Future<SpeechPreset> getActivePreset() async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.getActiveProfile();
+      return _fallback.getActivePreset();
     }
     await _ensureSeededOnDb(db);
     final activeRows = await db.query(
-      DbTables.speechProfiles,
+      DbTables.speechPresets,
       where: 'is_active = ?',
       whereArgs: [1],
       limit: 1,
     );
     if (activeRows.isNotEmpty) {
-      return SpeechProfile.fromMap(activeRows.first);
+      return SpeechPreset.fromMap(activeRows.first);
     }
 
     final allRows = await db.query(
-      DbTables.speechProfiles,
+      DbTables.speechPresets,
       orderBy: 'created_at ASC',
       limit: 1,
     );
-    final first = SpeechProfile.fromMap(allRows.first);
-    await setActiveProfile(first.id);
+    final first = SpeechPreset.fromMap(allRows.first);
+    await setActivePreset(first.id);
     return first.copyWith(isActive: true);
   }
 
-  Future<void> setActiveProfile(String profileId) async {
+  Future<void> setActivePreset(String presetId) async {
     final db = await _getDb();
     if (db == null) {
-      _fallback.setActiveProfile(profileId);
+      _fallback.setActivePreset(presetId);
       return;
     }
     await db.transaction((txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
       await txn.update(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         {'is_active': 0, 'updated_at': now, 'sync_status': 'pending'},
       );
       await txn.update(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         {'is_active': 1, 'updated_at': now, 'sync_status': 'pending'},
         where: 'id = ?',
-        whereArgs: [profileId],
+        whereArgs: [presetId],
       );
     });
   }
 
-  Future<SpeechProfile?> getProfileById(String profileId) async {
+  Future<SpeechPreset?> getPresetById(String presetId) async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.getProfileById(profileId);
+      return _fallback.getPresetById(presetId);
     }
     await _ensureSeededOnDb(db);
     final rows = await db.query(
-      DbTables.speechProfiles,
+      DbTables.speechPresets,
       where: 'id = ?',
-      whereArgs: [profileId],
+      whereArgs: [presetId],
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    return SpeechProfile.fromMap(rows.first);
+    return SpeechPreset.fromMap(rows.first);
   }
 
-  Future<SpeechProfile> saveProfile(
-    SpeechProfile profile, {
+  Future<SpeechPreset> savePreset(
+    SpeechPreset preset, {
     bool setActive = false,
   }) async {
-    final effective = setActive ? profile.copyWith(isActive: true) : profile;
+    final effective = setActive ? preset.copyWith(isActive: true) : preset;
     final db = await _getDb();
     if (db == null) {
-      return _fallback.saveProfile(effective, setActive: setActive);
+      return _fallback.savePreset(effective, setActive: setActive);
     }
 
     await db.transaction((txn) async {
       if (setActive) {
         await txn.update(
-          DbTables.speechProfiles,
+          DbTables.speechPresets,
           {
             'is_active': 0,
             'updated_at': DateTime.now().millisecondsSinceEpoch,
@@ -211,7 +229,7 @@ class DbHelper {
         );
       }
       final existing = await txn.query(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         columns: ['id'],
         where: 'id = ?',
         whereArgs: [effective.id],
@@ -219,14 +237,14 @@ class DbHelper {
       );
       if (existing.isNotEmpty) {
         await txn.update(
-          DbTables.speechProfiles,
+          DbTables.speechPresets,
           _withSyncPending(effective.toMap()),
           where: 'id = ?',
           whereArgs: [effective.id],
         );
       } else {
         await txn.insert(
-          DbTables.speechProfiles,
+          DbTables.speechPresets,
           _withSyncPending(effective.toMap()),
           conflictAlgorithm: ConflictAlgorithm.abort,
         );
@@ -235,88 +253,88 @@ class DbHelper {
     return effective;
   }
 
-  Future<SpeechProfile> updateProfile(
-    SpeechProfile profile, {
+  Future<SpeechPreset> updatePreset(
+    SpeechPreset preset, {
     bool? setActive,
   }) async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.updateProfile(profile, setActive: setActive);
+      return _fallback.updatePreset(preset, setActive: setActive);
     }
 
-    late SpeechProfile resolved;
+    late SpeechPreset resolved;
     await db.transaction((txn) async {
       final existingRows = await txn.query(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         where: 'id = ?',
-        whereArgs: [profile.id],
+        whereArgs: [preset.id],
         limit: 1,
       );
       if (existingRows.isEmpty) {
-        throw StateError('Profile not found: ${profile.id}');
+        throw StateError('Preset not found: ${preset.id}');
       }
-      final existing = SpeechProfile.fromMap(existingRows.first);
+      final existing = SpeechPreset.fromMap(existingRows.first);
       final effectiveActive = setActive ?? existing.isActive;
       if (effectiveActive) {
-        await txn.update(DbTables.speechProfiles, {'is_active': 0});
+        await txn.update(DbTables.speechPresets, {'is_active': 0});
       }
-      resolved = profile.copyWith(
+      resolved = preset.copyWith(
         isActive: effectiveActive,
         createdAt: existing.createdAt,
       );
       await txn.update(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         _withSyncPending(resolved.toMap()),
         where: 'id = ?',
-        whereArgs: [profile.id],
+        whereArgs: [preset.id],
       );
     });
     return resolved;
   }
 
-  Future<SpeechProfile> saveOnboardingProfile(SpeechProfile profile) async {
+  Future<SpeechPreset> saveOnboardingPreset(SpeechPreset preset) async {
     final db = await _getDb();
-    final activeProfile = profile.copyWith(isActive: true);
+    final activePreset = preset.copyWith(isActive: true);
     if (db == null) {
-      return _fallback.saveOnboardingProfile(activeProfile);
+      return _fallback.saveOnboardingPreset(activePreset);
     }
 
     await db.transaction((txn) async {
-      await txn.update(DbTables.speechProfiles, {'is_active': 0});
+      await txn.update(DbTables.speechPresets, {'is_active': 0});
       final existingByTitle = await txn.query(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         where: 'LOWER(title) = ?',
-        whereArgs: [activeProfile.title.toLowerCase()],
+        whereArgs: [activePreset.title.toLowerCase()],
         limit: 1,
       );
       if (existingByTitle.isNotEmpty) {
         final existingId = existingByTitle.first['id'] as String;
-        final updated = activeProfile.copyWith(id: existingId);
+        final updated = activePreset.copyWith(id: existingId);
         await txn.update(
-          DbTables.speechProfiles,
+          DbTables.speechPresets,
           _withSyncPending(updated.toMap()),
           where: 'id = ?',
           whereArgs: [existingId],
         );
       } else {
         await txn.insert(
-          DbTables.speechProfiles,
-          _withSyncPending(activeProfile.toMap()),
+          DbTables.speechPresets,
+          _withSyncPending(activePreset.toMap()),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
     });
 
-    return getActiveProfile();
+    return getActivePreset();
   }
 
-  Future<bool> deleteProfile(String profileId) async {
+  Future<bool> deletePreset(String presetId) async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.deleteProfile(profileId);
+      return _fallback.deletePreset(presetId);
     }
     final countResult = await db.rawQuery(
-      'SELECT COUNT(*) AS cnt FROM ${DbTables.speechProfiles}',
+      'SELECT COUNT(*) AS cnt FROM ${DbTables.speechPresets}',
     );
     final totalCount = (countResult.first['cnt'] as num?)?.toInt() ?? 0;
     if (totalCount <= 1) {
@@ -324,46 +342,46 @@ class DbHelper {
     }
 
     final deleted = await db.delete(
-      DbTables.speechProfiles,
+      DbTables.speechPresets,
       where: 'id = ?',
-      whereArgs: [profileId],
+      whereArgs: [presetId],
     );
     if (deleted > 0) {
-      await _recordPendingDelete(db, DbTables.speechProfiles, profileId);
+      await _recordPendingDelete(db, DbTables.speechPresets, presetId);
     }
-    await getActiveProfile();
+    await getActivePreset();
     return deleted > 0;
   }
 
-  Future<Map<String, int>> getSessionCountsByProfile() async {
+  Future<Map<String, int>> getSessionCountsByPreset() async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.getSessionCountsByProfile();
+      return _fallback.getSessionCountsByPreset();
     }
     final rows = await db.rawQuery('''
-      SELECT profile_id, COUNT(*) AS cnt
+      SELECT preset_id, COUNT(*) AS cnt
       FROM ${DbTables.rehearsalSessions}
-      GROUP BY profile_id
+      GROUP BY preset_id
     ''');
     final counts = <String, int>{};
     for (final row in rows) {
-      final profileId = row['profile_id'] as String?;
-      if (profileId != null) {
-        counts[profileId] = (row['cnt'] as num?)?.toInt() ?? 0;
+      final presetId = row['preset_id'] as String?;
+      if (presetId != null) {
+        counts[presetId] = (row['cnt'] as num?)?.toInt() ?? 0;
       }
     }
     return counts;
   }
 
-  Future<List<RehearsalSession>> getSessionsForProfile(String profileId) async {
+  Future<List<RehearsalSession>> getSessionsForPreset(String presetId) async {
     final db = await _getDb();
     if (db == null) {
-      return _fallback.getSessionsForProfile(profileId);
+      return _fallback.getSessionsForPreset(presetId);
     }
     final rows = await db.query(
       DbTables.rehearsalSessions,
-      where: 'profile_id = ?',
-      whereArgs: [profileId],
+      where: 'preset_id = ?',
+      whereArgs: [presetId],
       orderBy: 'start_timestamp DESC',
     );
     return rows.map(RehearsalSession.fromMap).toList();
@@ -464,24 +482,24 @@ class DbHelper {
     });
   }
 
-  Future<List<SpeechProfile>> getPendingProfiles() async {
+  Future<List<SpeechPreset>> getPendingPresets() async {
     final db = await _getDb();
     if (db == null) return const [];
     final rows = await db.query(
-      DbTables.speechProfiles,
+      DbTables.speechPresets,
       where: 'sync_status = ?',
       whereArgs: ['pending'],
     );
-    return rows.map(SpeechProfile.fromMap).toList();
+    return rows.map(SpeechPreset.fromMap).toList();
   }
 
-  Future<void> markProfilesSynced(List<String> ids) async {
+  Future<void> markPresetsSynced(List<String> ids) async {
     if (ids.isEmpty) return;
     final db = await _getDb();
     if (db == null) return;
     final placeholders = List.filled(ids.length, '?').join(', ');
     await db.rawUpdate(
-      "UPDATE ${DbTables.speechProfiles} SET sync_status = 'synced' WHERE id IN ($placeholders)",
+      "UPDATE ${DbTables.speechPresets} SET sync_status = 'synced' WHERE id IN ($placeholders)",
       ids,
     );
   }
@@ -524,26 +542,26 @@ class DbHelper {
     );
   }
 
-  Future<void> upsertSyncedProfiles(List<SpeechProfile> profiles) async {
-    if (profiles.isEmpty) return;
+  Future<void> upsertSyncedPresets(List<SpeechPreset> presets) async {
+    if (presets.isEmpty) return;
     final db = await _getDb();
     if (db == null) return;
 
     await db.transaction((txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
-      for (final profile in profiles) {
+      for (final preset in presets) {
         final existing = await txn.query(
-          DbTables.speechProfiles,
+          DbTables.speechPresets,
           columns: ['sync_status'],
           where: 'id = ?',
-          whereArgs: [profile.id],
+          whereArgs: [preset.id],
           limit: 1,
         );
         if (existing.isNotEmpty && existing.first['sync_status'] == 'pending') {
           continue;
         }
         final rowValues = {
-          ...profile.toMap(),
+          ...preset.toMap(),
           'updated_at': now,
           'sync_status': 'synced',
         };
@@ -551,14 +569,14 @@ class DbHelper {
           // Update in place instead of INSERT OR REPLACE, which deletes the
           // row first and triggers ON DELETE CASCADE on rehearsal_sessions.
           await txn.update(
-            DbTables.speechProfiles,
+            DbTables.speechPresets,
             rowValues,
             where: 'id = ?',
-            whereArgs: [profile.id],
+            whereArgs: [preset.id],
           );
         } else {
           await txn.insert(
-            DbTables.speechProfiles,
+            DbTables.speechPresets,
             rowValues,
           );
         }
@@ -576,16 +594,16 @@ class DbHelper {
 
     await db.transaction((txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
-      final profileRows = await txn.query(
-        DbTables.speechProfiles,
+      final presetRows = await txn.query(
+        DbTables.speechPresets,
         columns: ['id'],
       );
-      final validProfileIds = {
-        for (final row in profileRows) row['id'] as String,
+      final validPresetIds = {
+        for (final row in presetRows) row['id'] as String,
       };
 
       for (final session in sessions) {
-        if (!validProfileIds.contains(session.profileId)) {
+        if (!validPresetIds.contains(session.presetId)) {
           continue;
         }
         final existing = await txn.query(
@@ -644,8 +662,8 @@ class DbHelper {
     });
   }
 
-  /// Clears all user-owned local records (profiles, sessions, telemetry, and
-  /// pending deletes) and re-seeds the default profile so the app remains in a
+  /// Clears all user-owned local records (presets, sessions, telemetry, and
+  /// pending deletes) and re-seeds the default preset so the app remains in a
   /// valid state when switching accounts or signing out.
   Future<void> clearLocalUserData() async {
     final db = await _getDb();
@@ -658,11 +676,11 @@ class DbHelper {
       await txn.delete(DbTables.pendingDeletes);
       await txn.delete(DbTables.telemetryPoints);
       await txn.delete(DbTables.rehearsalSessions);
-      await txn.delete(DbTables.speechProfiles);
+      await txn.delete(DbTables.speechPresets);
       await txn.insert(
-        DbTables.speechProfiles,
+        DbTables.speechPresets,
         {
-          ...SpeechProfile.defaultCapstone().toMap(),
+          ...SpeechPreset.defaultCapstone().toMap(),
           'updated_at': DateTime.now().millisecondsSinceEpoch,
           'sync_status': 'synced',
         },
@@ -678,20 +696,20 @@ class DbHelper {
 }
 
 class _FallbackMemoryStore {
-  final Map<String, SpeechProfile> _profiles = {};
+  final Map<String, SpeechPreset> _presets = {};
   final Map<String, RehearsalSession> _sessions = {};
   final Map<String, List<TelemetryPoint>> _telemetry = {};
 
   void ensureSeeded() {
-    if (_profiles.isEmpty) {
-      final seed = SpeechProfile.defaultCapstone();
-      _profiles[seed.id] = seed;
+    if (_presets.isEmpty) {
+      final seed = SpeechPreset.defaultCapstone();
+      _presets[seed.id] = seed;
     }
   }
 
-  List<SpeechProfile> getAllProfiles() {
+  List<SpeechPreset> getAllPresets() {
     ensureSeeded();
-    final list = _profiles.values.toList();
+    final list = _presets.values.toList();
     list.sort((a, b) {
       if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
       return a.createdAt.compareTo(b.createdAt);
@@ -699,105 +717,105 @@ class _FallbackMemoryStore {
     return list;
   }
 
-  SpeechProfile getActiveProfile() {
+  SpeechPreset getActivePreset() {
     ensureSeeded();
-    for (final p in _profiles.values) {
+    for (final p in _presets.values) {
       if (p.isActive) return p;
     }
-    final first = _profiles.values.first.copyWith(isActive: true);
-    _profiles[first.id] = first;
+    final first = _presets.values.first.copyWith(isActive: true);
+    _presets[first.id] = first;
     return first;
   }
 
-  void setActiveProfile(String profileId) {
+  void setActivePreset(String presetId) {
     ensureSeeded();
-    for (final entry in _profiles.entries.toList()) {
-      _profiles[entry.key] =
-          entry.value.copyWith(isActive: entry.key == profileId);
+    for (final entry in _presets.entries.toList()) {
+      _presets[entry.key] =
+          entry.value.copyWith(isActive: entry.key == presetId);
     }
   }
 
-  SpeechProfile? getProfileById(String profileId) {
+  SpeechPreset? getPresetById(String presetId) {
     ensureSeeded();
-    return _profiles[profileId];
+    return _presets[presetId];
   }
 
-  SpeechProfile saveProfile(SpeechProfile profile, {bool setActive = false}) {
+  SpeechPreset savePreset(SpeechPreset preset, {bool setActive = false}) {
     if (setActive) {
-      for (final entry in _profiles.entries.toList()) {
-        _profiles[entry.key] = entry.value.copyWith(isActive: false);
+      for (final entry in _presets.entries.toList()) {
+        _presets[entry.key] = entry.value.copyWith(isActive: false);
       }
     }
-    final stored = setActive ? profile.copyWith(isActive: true) : profile;
-    _profiles[stored.id] = stored;
+    final stored = setActive ? preset.copyWith(isActive: true) : preset;
+    _presets[stored.id] = stored;
     return stored;
   }
 
-  SpeechProfile updateProfile(SpeechProfile profile, {bool? setActive}) {
+  SpeechPreset updatePreset(SpeechPreset preset, {bool? setActive}) {
     ensureSeeded();
-    final existing = _profiles[profile.id];
+    final existing = _presets[preset.id];
     if (existing == null) {
-      throw StateError('Profile not found: ${profile.id}');
+      throw StateError('Preset not found: ${preset.id}');
     }
     final effectiveActive = setActive ?? existing.isActive;
     if (effectiveActive) {
-      for (final entry in _profiles.entries.toList()) {
-        _profiles[entry.key] = entry.value.copyWith(isActive: false);
+      for (final entry in _presets.entries.toList()) {
+        _presets[entry.key] = entry.value.copyWith(isActive: false);
       }
     }
-    final updated = profile.copyWith(
+    final updated = preset.copyWith(
       isActive: effectiveActive,
       createdAt: existing.createdAt,
     );
-    _profiles[profile.id] = updated;
+    _presets[preset.id] = updated;
     return updated;
   }
 
-  SpeechProfile saveOnboardingProfile(SpeechProfile profile) {
-    for (final entry in _profiles.entries.toList()) {
-      _profiles[entry.key] = entry.value.copyWith(isActive: false);
+  SpeechPreset saveOnboardingPreset(SpeechPreset preset) {
+    for (final entry in _presets.entries.toList()) {
+      _presets[entry.key] = entry.value.copyWith(isActive: false);
     }
-    String targetId = profile.id;
-    for (final existing in _profiles.values) {
-      if (existing.title.toLowerCase() == profile.title.toLowerCase()) {
+    String targetId = preset.id;
+    for (final existing in _presets.values) {
+      if (existing.title.toLowerCase() == preset.title.toLowerCase()) {
         targetId = existing.id;
         break;
       }
     }
-    final saved = profile.copyWith(id: targetId, isActive: true);
-    _profiles[targetId] = saved;
+    final saved = preset.copyWith(id: targetId, isActive: true);
+    _presets[targetId] = saved;
     return saved;
   }
 
-  bool deleteProfile(String profileId) {
+  bool deletePreset(String presetId) {
     ensureSeeded();
-    if (_profiles.length <= 1 || !_profiles.containsKey(profileId)) {
+    if (_presets.length <= 1 || !_presets.containsKey(presetId)) {
       return false;
     }
-    _profiles.remove(profileId);
+    _presets.remove(presetId);
     final removedSessions = _sessions.values
-        .where((s) => s.profileId == profileId)
+        .where((s) => s.presetId == presetId)
         .map((s) => s.id)
         .toList();
     for (final sessionId in removedSessions) {
       _sessions.remove(sessionId);
       _telemetry.remove(sessionId);
     }
-    getActiveProfile();
+    getActivePreset();
     return true;
   }
 
-  Map<String, int> getSessionCountsByProfile() {
+  Map<String, int> getSessionCountsByPreset() {
     final counts = <String, int>{};
     for (final session in _sessions.values) {
-      counts[session.profileId] = (counts[session.profileId] ?? 0) + 1;
+      counts[session.presetId] = (counts[session.presetId] ?? 0) + 1;
     }
     return counts;
   }
 
-  List<RehearsalSession> getSessionsForProfile(String profileId) {
+  List<RehearsalSession> getSessionsForPreset(String presetId) {
     final list =
-        _sessions.values.where((s) => s.profileId == profileId).toList();
+        _sessions.values.where((s) => s.presetId == presetId).toList();
     list.sort((a, b) => b.startTimestamp.compareTo(a.startTimestamp));
     return list;
   }
@@ -839,7 +857,7 @@ class _FallbackMemoryStore {
   }
 
   void clearAll() {
-    _profiles.clear();
+    _presets.clear();
     _sessions.clear();
     _telemetry.clear();
     ensureSeeded();

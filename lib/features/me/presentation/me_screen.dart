@@ -12,8 +12,8 @@ import '../../../core/widgets/paywall_sheet.dart';
 import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/speaker_avatar.dart';
 import '../../../core/widgets/supabase_auth_dialog.dart';
-import '../../profiles/domain/speech_profile.dart';
-import '../../profiles/presentation/providers/profile_providers.dart';
+import '../../presets/domain/speech_preset.dart';
+import '../../presets/presentation/providers/preset_providers.dart';
 import '../../settings/presentation/settings_screen.dart';
 import 'widgets/avatar_picker_sheet.dart';
 
@@ -24,17 +24,17 @@ class MeScreen extends StatelessWidget {
   static const Key editNameTileKey = Key('me_edit_name_tile');
   static const Key editAvatarTileKey = Key('me_edit_avatar_tile');
   static const Key avatarButtonKey = Key('me_avatar_button');
-  static const Key savedProfilesCardKey = Key('me_saved_profiles_card');
+  static const Key savedPresetsCardKey = Key('me_saved_presets_card');
   static const Key completedRunsCardKey = Key('me_completed_runs_card');
 
   final String fallbackSpeakerName;
-  final VoidCallback? onTapSavedProfiles;
+  final VoidCallback? onTapSavedPresets;
   final VoidCallback? onTapCompletedRuns;
 
   const MeScreen({
     super.key,
     this.fallbackSpeakerName = 'Speaker',
-    this.onTapSavedProfiles,
+    this.onTapSavedPresets,
     this.onTapCompletedRuns,
   });
 
@@ -43,7 +43,7 @@ class MeScreen extends StatelessWidget {
     return EnsureProviderScope(
       child: _MeScreenBody(
         fallbackSpeakerName: fallbackSpeakerName,
-        onTapSavedProfiles: onTapSavedProfiles,
+        onTapSavedPresets: onTapSavedPresets,
         onTapCompletedRuns: onTapCompletedRuns,
       ),
     );
@@ -52,12 +52,12 @@ class MeScreen extends StatelessWidget {
 
 class _MeScreenBody extends ConsumerWidget {
   final String fallbackSpeakerName;
-  final VoidCallback? onTapSavedProfiles;
+  final VoidCallback? onTapSavedPresets;
   final VoidCallback? onTapCompletedRuns;
 
   const _MeScreenBody({
     required this.fallbackSpeakerName,
-    this.onTapSavedProfiles,
+    this.onTapSavedPresets,
     this.onTapCompletedRuns,
   });
 
@@ -104,8 +104,8 @@ class _MeScreenBody extends ConsumerWidget {
     final supabaseClient = ref.watch(supabaseClientProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isSyncing = ref.watch(isSyncingProvider);
-    final profilesAsync = ref.watch(profilesListProvider);
-    final countsAsync = ref.watch(profileSessionCountsProvider);
+    final presetsAsync = ref.watch(presetsListProvider);
+    final countsAsync = ref.watch(presetSessionCountsProvider);
 
     final persistedName = speakerAsync.value?.trim() ?? '';
     final resolvedName = persistedName.isNotEmpty
@@ -117,9 +117,9 @@ class _MeScreenBody extends ConsumerWidget {
         ? resolvedName.characters.first.toUpperCase()
         : 'U';
 
-    final profiles = profilesAsync.value ?? const <SpeechProfile>[];
+    final presets = presetsAsync.value ?? const <SpeechPreset>[];
     final sessionCounts = countsAsync.value ?? const <String, int>{};
-    final int totalProfiles = profiles.length;
+    final int totalPresets = presets.length;
     final int totalSessions =
         sessionCounts.values.fold<int>(0, (sum, count) => sum + count);
 
@@ -207,7 +207,7 @@ class _MeScreenBody extends ConsumerWidget {
                 userAvatar: userAvatar,
                 initial: initial,
                 speakerName: resolvedName,
-                totalProfiles: totalProfiles,
+                totalPresets: totalPresets,
                 totalSessions: totalSessions,
               ),
             ],
@@ -369,21 +369,21 @@ class _MeScreenBody extends ConsumerWidget {
       badgeLabel = 'Offline';
       badgeColor = colors.textMuted;
       description =
-          'Connect a guest backup session or sign in to back up your speech profiles and rehearsal logs.';
+          'Connect a guest backup session or sign in to back up your speech presets and rehearsal logs.';
       primaryLabel = 'Connect Guest Backup';
       primaryIcon = Icons.cloud_done_outlined;
     } else if (user.isAnonymous) {
       badgeLabel = 'Guest';
       badgeColor = AppColors.paceTargetGreen;
       description =
-          'Guest backup is active. Link an email to keep your profiles and rehearsal logs across devices.';
+          'Guest backup is active. Link an email to keep your presets and rehearsal logs across devices.';
       primaryLabel = 'Link Email / Create Account';
       primaryIcon = Icons.person_add_alt_1_outlined;
     } else {
       badgeLabel = 'Synced';
       badgeColor = AppColors.paceTargetGreen;
       description =
-          'Signed in as ${user.email ?? 'Linked Account'}. Your profiles and rehearsal logs sync to Supabase.';
+          'Signed in as ${user.email ?? 'Linked Account'}. Your presets and rehearsal logs sync to Supabase.';
       primaryLabel = isSyncing ? 'Syncing...' : 'Sync Now';
       primaryIcon = Icons.sync_rounded;
     }
@@ -587,7 +587,7 @@ class _MeScreenBody extends ConsumerWidget {
     required UserAvatar userAvatar,
     required String initial,
     required String speakerName,
-    required int totalProfiles,
+    required int totalPresets,
     required int totalSessions,
   }) {
     return Material(
@@ -686,14 +686,14 @@ class _MeScreenBody extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: _SummaryStat(
-                      statKey: MeScreen.savedProfilesCardKey,
-                      label: 'Saved Profiles',
-                      value: '$totalProfiles',
-                      onTap: onTapSavedProfiles == null
+                      statKey: MeScreen.savedPresetsCardKey,
+                      label: 'Saved Presets',
+                      value: '$totalPresets',
+                      onTap: onTapSavedPresets == null
                           ? null
                           : () {
                               HapticFeedback.selectionClick();
-                              onTapSavedProfiles!();
+                              onTapSavedPresets!();
                             },
                     ),
                   ),

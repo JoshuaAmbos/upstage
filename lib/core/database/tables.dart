@@ -1,14 +1,14 @@
 class DbTables {
   static const String databaseName = 'upstage_rehearsal.db';
-  static const int databaseVersion = 4;
+  static const int databaseVersion = 5;
 
-  static const String speechProfiles = 'speech_profiles';
+  static const String speechPresets = 'speech_presets';
   static const String rehearsalSessions = 'rehearsal_sessions';
   static const String telemetryPoints = 'telemetry_points';
   static const String pendingDeletes = 'pending_deletes';
 
-  static const String createSpeechProfiles = '''
-    CREATE TABLE $speechProfiles (
+  static const String createSpeechPresets = '''
+    CREATE TABLE $speechPresets (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       min_wpm INTEGER NOT NULL,
@@ -17,8 +17,6 @@ class DbTables {
       target_duration_seconds INTEGER NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
-      avatar_ref TEXT,
-      local_image_path TEXT,
       updated_at INTEGER NOT NULL DEFAULT 0,
       sync_status TEXT NOT NULL DEFAULT 'pending'
     )
@@ -27,7 +25,7 @@ class DbTables {
   static const String createRehearsalSessions = '''
     CREATE TABLE $rehearsalSessions (
       id TEXT PRIMARY KEY,
-      profile_id TEXT NOT NULL REFERENCES $speechProfiles(id) ON DELETE CASCADE,
+      preset_id TEXT NOT NULL REFERENCES $speechPresets(id) ON DELETE CASCADE,
       start_timestamp INTEGER NOT NULL,
       actual_duration_seconds INTEGER NOT NULL,
       total_words INTEGER NOT NULL,
@@ -60,9 +58,9 @@ class DbTables {
     )
   ''';
 
-  static const String createSessionsProfileIndex = '''
-    CREATE INDEX idx_rehearsal_sessions_profile_time
-    ON $rehearsalSessions(profile_id, start_timestamp DESC)
+  static const String createSessionsPresetIndex = '''
+    CREATE INDEX idx_rehearsal_sessions_preset_time
+    ON $rehearsalSessions(preset_id, start_timestamp DESC)
   ''';
 
   static const String createTelemetrySessionIndex = '''

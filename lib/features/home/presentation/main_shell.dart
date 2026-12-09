@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/models/target_profile.dart';
+import '../../../core/models/target_preset.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/theme/hud_colors.dart';
 import '../../me/presentation/me_screen.dart';
-import '../../profiles/presentation/profiles_screen.dart';
+import '../../presets/presentation/presets_screen.dart';
 import 'home_screen.dart';
 
 class MainShell extends StatefulWidget {
   final String speakerName;
-  final TargetProfile activeProfile;
+  final TargetPreset activePreset;
   final VoidCallback? onStartPractice;
 
   const MainShell({
     super.key,
     this.speakerName = 'Speaker',
-    this.activeProfile = const TargetProfile(
+    this.activePreset = const TargetPreset(
       title: 'Capstone Defense',
       minWpm: 130,
       maxWpm: 155,
@@ -37,7 +37,7 @@ class _MainShellState extends State<MainShell> {
       inactiveIcon: Icons.home_outlined,
     ),
     _ShellTabItem(
-      label: 'Profiles',
+      label: 'Presets',
       activeIcon: Icons.tune_rounded,
       inactiveIcon: Icons.tune_outlined,
     ),
@@ -66,14 +66,14 @@ class _MainShellState extends State<MainShell> {
     final tabs = [
       HomeScreen(
         speakerName: widget.speakerName,
-        activeProfile: widget.activeProfile,
+        activePreset: widget.activePreset,
         onStartPractice: widget.onStartPractice,
-        onOpenProfilesTab: () => _selectTab(1),
+        onOpenPresetsTab: () => _selectTab(1),
       ),
-      const ProfilesScreen(),
+      const PresetsScreen(),
       MeScreen(
         fallbackSpeakerName: widget.speakerName,
-        onTapSavedProfiles: () => _selectTab(1),
+        onTapSavedPresets: () => _selectTab(1),
         onTapCompletedRuns: () => _selectTab(0),
       ),
     ];

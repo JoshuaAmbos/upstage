@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import '../../profiles/domain/speech_profile.dart';
+import '../../presets/domain/speech_preset.dart';
 import '../../sessions/domain/telemetry_point.dart';
 
 class PcmFloatConversion {
@@ -266,7 +266,7 @@ class TelemetryCalculator {
 
   static double? computeLiveConsistency({
     required List<TelemetryPoint> points,
-    required SpeechProfile profile,
+    required SpeechPreset preset,
   }) {
     final activePoints =
         points.where((p) => p.instantWpm > 0.0 && !p.isPauseEvent).toList();
@@ -274,7 +274,7 @@ class TelemetryCalculator {
     final inZoneCount = activePoints
         .where(
           (p) =>
-              p.instantWpm >= profile.minWpm && p.instantWpm <= profile.maxWpm,
+              p.instantWpm >= preset.minWpm && p.instantWpm <= preset.maxWpm,
         )
         .length;
     return (inZoneCount / activePoints.length) * 100.0;
@@ -282,13 +282,13 @@ class TelemetryCalculator {
 
   static ComputedSessionStats computeSessionStats({
     required List<TelemetryPoint> points,
-    required SpeechProfile profile,
+    required SpeechPreset preset,
     required int totalWords,
     required int elapsedSeconds,
     required double fallbackWpm,
   }) {
     final consistency =
-        computeLiveConsistency(points: points, profile: profile) ?? 0.0;
+        computeLiveConsistency(points: points, preset: preset) ?? 0.0;
 
     final activePoints = points.where((p) => p.instantWpm > 0.0).toList();
     double averageWpm = 0.0;

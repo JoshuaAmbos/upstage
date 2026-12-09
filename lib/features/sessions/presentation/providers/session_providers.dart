@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/sync_service.dart';
-import '../../../profiles/presentation/providers/profile_providers.dart';
+import '../../../presets/presentation/providers/preset_providers.dart';
 import '../../domain/rehearsal_session.dart';
 import '../../domain/telemetry_point.dart';
 
-final activeProfileSessionsProvider =
+final activePresetSessionsProvider =
     FutureProvider<List<RehearsalSession>>((ref) async {
   final db = ref.watch(dbHelperProvider);
-  final activeProfile = await ref.watch(activeProfileProvider.future);
-  return db.getSessionsForProfile(activeProfile.id);
+  final activePreset = await ref.watch(activePresetProvider.future);
+  return db.getSessionsForPreset(activePreset.id);
 });
 
 final sessionTelemetryProvider =
@@ -35,8 +35,8 @@ class SessionRepository {
       session: session,
       telemetryPoints: telemetryPoints,
     );
-    _ref.invalidate(activeProfileSessionsProvider);
-    _ref.invalidate(profileSessionCountsProvider);
+    _ref.invalidate(activePresetSessionsProvider);
+    _ref.invalidate(presetSessionCountsProvider);
     _ref.read(syncServiceProvider).scheduleSync();
   }
 
@@ -46,15 +46,15 @@ class SessionRepository {
   }) async {
     final db = _ref.read(dbHelperProvider);
     await db.updateSessionReflectionNotes(sessionId, reflectionNotes);
-    _ref.invalidate(activeProfileSessionsProvider);
+    _ref.invalidate(activePresetSessionsProvider);
     _ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<void> deleteSession(String sessionId) async {
     final db = _ref.read(dbHelperProvider);
     await db.deleteSession(sessionId);
-    _ref.invalidate(activeProfileSessionsProvider);
-    _ref.invalidate(profileSessionCountsProvider);
+    _ref.invalidate(activePresetSessionsProvider);
+    _ref.invalidate(presetSessionCountsProvider);
     _ref.read(syncServiceProvider).scheduleSync();
   }
 

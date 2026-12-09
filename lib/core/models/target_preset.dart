@@ -1,14 +1,14 @@
 import 'package:flutter/foundation.dart';
 
 @immutable
-class TargetProfile {
+class TargetPreset {
   final String title;
   final int minWpm;
   final int maxWpm;
   final int rushThreshold;
   final int durationMinutes;
 
-  const TargetProfile({
+  const TargetPreset({
     required this.title,
     required this.minWpm,
     required this.maxWpm,
@@ -16,22 +16,22 @@ class TargetProfile {
     required this.durationMinutes,
   });
 
-  static const List<TargetProfile> presets = [
-    TargetProfile(
+  static const List<TargetPreset> presets = [
+    TargetPreset(
       title: 'Capstone Defense',
       minWpm: 130,
       maxWpm: 155,
       rushThreshold: 170,
       durationMinutes: 10,
     ),
-    TargetProfile(
+    TargetPreset(
       title: '5-Minute Pitch',
       minWpm: 145,
       maxWpm: 165,
       rushThreshold: 180,
       durationMinutes: 5,
     ),
-    TargetProfile(
+    TargetPreset(
       title: 'Debate Opening',
       minWpm: 120,
       maxWpm: 140,

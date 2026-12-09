@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import '../../../profiles/domain/speech_profile.dart';
-import '../../../profiles/presentation/providers/profile_providers.dart';
+import '../../../presets/domain/speech_preset.dart';
+import '../../../presets/presentation/providers/preset_providers.dart';
 import '../../../sessions/domain/rehearsal_session.dart';
 import '../../../sessions/domain/telemetry_point.dart';
 import '../../../sessions/presentation/providers/session_providers.dart';
@@ -19,11 +19,11 @@ final speechCaptureGatewayProvider = Provider<SpeechCaptureGateway>((ref) {
 
 @immutable
 class HudSessionSeed {
-  final SpeechProfile? profile;
+  final SpeechPreset? preset;
   final bool autoTick;
 
   const HudSessionSeed({
-    this.profile,
+    this.preset,
     this.autoTick = true,
   });
 
@@ -31,12 +31,12 @@ class HudSessionSeed {
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other is HudSessionSeed &&
-            other.profile == profile &&
+            other.preset == preset &&
             other.autoTick == autoTick);
   }
 
   @override
-  int get hashCode => Object.hash(profile, autoTick);
+  int get hashCode => Object.hash(preset, autoTick);
 }
 
 final hudSessionSeedProvider = Provider<HudSessionSeed>((ref) {
@@ -45,7 +45,7 @@ final hudSessionSeedProvider = Provider<HudSessionSeed>((ref) {
 
 @immutable
 class TelemetryEngineState {
-  final SpeechProfile profile;
+  final SpeechPreset preset;
   final bool isInitializingModel;
   final bool isRecording;
   final bool permissionDenied;
@@ -63,7 +63,7 @@ class TelemetryEngineState {
   final bool pulseAltPhase;
 
   const TelemetryEngineState({
-    required this.profile,
+    required this.preset,
     this.isInitializingModel = false,
     this.isRecording = false,
     this.permissionDenied = false,
@@ -94,7 +94,7 @@ class TelemetryEngineState {
   }
 
   TelemetryEngineState copyWith({
-    SpeechProfile? profile,
+    SpeechPreset? preset,
     bool? isInitializingModel,
     bool? isRecording,
     bool? permissionDenied,
@@ -113,7 +113,7 @@ class TelemetryEngineState {
     bool? pulseAltPhase,
   }) {
     return TelemetryEngineState(
-      profile: profile ?? this.profile,
+      preset: preset ?? this.preset,
       isInitializingModel: isInitializingModel ?? this.isInitializingModel,
       isRecording: isRecording ?? this.isRecording,
       permissionDenied: permissionDenied ?? this.permissionDenied,
@@ -141,7 +141,7 @@ final telemetryEngineProvider = NotifierProvider<TelemetryEngineController,
   isAutoDispose: true,
   dependencies: [
     hudSessionSeedProvider,
-    activeProfileProvider,
+    activePresetProvider,
     speechCaptureGatewayProvider,
     sessionRepositoryProvider,
   ],
@@ -186,10 +186,10 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     ref.onDispose(_disposeInternal);
 
     final seed = ref.watch(hudSessionSeedProvider);
-    final activeProfileAsync = ref.read(activeProfileProvider);
-    final resolvedProfile = seed.profile ??
-        activeProfileAsync.value ??
-        SpeechProfile.defaultCapstone();
+    final activePresetAsync = ref.read(activePresetProvider);
+    final resolvedPreset = seed.preset ??
+        activePresetAsync.value ??
+        SpeechPreset.defaultCapstone();
 
     _resetSessionState();
     _clockAnchor = DateTime.now();
@@ -201,7 +201,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     Future.microtask(() => _bootStreamingPipeline(seed));
 
     return TelemetryEngineState(
-      profile: resolvedProfile,
+      preset: resolvedPreset,
     );
   }
 
@@ -453,7 +453,7 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
 
       final liveConsistency = TelemetryCalculator.computeLiveConsistency(
         points: _recordedPoints,
-        profile: state.profile,
+        preset: state.preset,
       );
 
       state = state.copyWith(
@@ -508,10 +508,10 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     String? reflectionNotes,
     String? transcript,
   }) async {
-    final profile = state.profile;
+    final preset = state.preset;
     final stats = TelemetryCalculator.computeSessionStats(
       points: _recordedPoints,
-      profile: profile,
+      preset: preset,
       totalWords: state.totalWords,
       elapsedSeconds: state.elapsedSeconds,
       fallbackWpm: state.currentWpm,
@@ -525,8 +525,8 @@ class TelemetryEngineController extends Notifier<TelemetryEngineState> {
     final normalizedTranscript = transcript?.trim();
 
     final session = RehearsalSession(
-      id: 'session_${nowMs}_${profile.id.hashCode.abs()}',
-      profileId: profile.id,
+      id: 'session_${nowMs}_${preset.id.hashCode.abs()}',
+      presetId: preset.id,
       startTimestamp: startMs,
       actualDurationSeconds: state.elapsedSeconds,
       totalWords: state.totalWords,

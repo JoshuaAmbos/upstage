@@ -105,8 +105,8 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       return;
     }
 
-    DbHelper.instance.getActiveProfile().catchError((Object _) {
-      return DbHelper.instance.getActiveProfile();
+    DbHelper.instance.getActivePreset().catchError((Object _) {
+      return DbHelper.instance.getActivePreset();
     });
 
     try {

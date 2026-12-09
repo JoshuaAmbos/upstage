@@ -2,9 +2,9 @@ import 'package:cce106_upstage/core/database/db_helper.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
-import 'package:cce106_upstage/features/profiles/presentation/profiles_screen.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
-import 'package:cce106_upstage/features/profiles/presentation/widgets/profile_editor_sheet.dart';
+import 'package:cce106_upstage/features/presets/presentation/presets_screen.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
+import 'package:cce106_upstage/features/presets/presentation/widgets/preset_editor_sheet.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/sessions/domain/telemetry_point.dart';
 import 'package:cce106_upstage/features/sessions/presentation/providers/session_providers.dart';
@@ -33,7 +33,7 @@ void main() {
   });
 
   test(
-      'Updating a profile preserves recorded sessions while deleting cascades and guards last profile',
+      'Updating a preset preserves recorded sessions while deleting cascades and guards last preset',
       () async {
     final rawDb = await _createTestSqliteDb();
     final db = DbHelper.withDatabase(rawDb);
@@ -46,22 +46,22 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final initial = await container.read(activeProfileProvider.future);
+    final initial = await container.read(activePresetProvider.future);
     expect(initial.title, 'Capstone Defense');
-    expect(await ActiveProfileIdStore.read(), initial.id);
+    expect(await ActivePresetIdStore.read(), initial.id);
 
-    // Prevent deleting the sole remaining profile.
+    // Prevent deleting the sole remaining preset.
     final deletedSole = await container
-        .read(activeProfileProvider.notifier)
-        .deleteProfile(initial.id);
+        .read(activePresetProvider.notifier)
+        .deletePreset(initial.id);
     expect(deletedSole, isFalse);
-    expect((await container.read(profilesListProvider.future)).length, 1);
+    expect((await container.read(presetsListProvider.future)).length, 1);
 
     // Record a session + telemetry under Capstone Defense.
     await container.read(sessionRepositoryProvider).saveSession(
           session: RehearsalSession(
             id: 'run_preserve_1',
-            profileId: initial.id,
+            presetId: initial.id,
             startTimestamp: 1700000050000,
             actualDurationSeconds: 120,
             totalWords: 280,
@@ -77,8 +77,8 @@ void main() {
 
     // Update Capstone Defense title & pacing bounds; sessions MUST survive!
     final updated = await container
-        .read(activeProfileProvider.notifier)
-        .updateProfile(
+        .read(activePresetProvider.notifier)
+        .updatePreset(
           initial.copyWith(
             title: 'Thesis Final Defense',
             minWpm: 125,
@@ -94,37 +94,37 @@ void main() {
     expect(updated.isActive, isTrue);
 
     final survivingSessions =
-        await container.read(activeProfileSessionsProvider.future);
+        await container.read(activePresetSessionsProvider.future);
     expect(survivingSessions.length, 1);
     expect(survivingSessions.first.id, 'run_preserve_1');
     expect((await db.getTelemetryForSession('run_preserve_1')).length, 2);
 
-    // Create a second profile, then delete the active profile -> cascades sessions
-    // and promotes the remaining profile to active.
+    // Create a second preset, then delete the active preset -> cascades sessions
+    // and promotes the remaining preset to active.
     final second = await container
-        .read(activeProfileProvider.notifier)
-        .createProfile(
-          updated.toTargetProfile(),
+        .read(activePresetProvider.notifier)
+        .createPreset(
+          updated.toTargetPreset(),
           setActive: false,
         );
-    expect((await container.read(profilesListProvider.future)).length, 2);
+    expect((await container.read(presetsListProvider.future)).length, 2);
 
     final deletedFirst = await container
-        .read(activeProfileProvider.notifier)
-        .deleteProfile(updated.id);
+        .read(activePresetProvider.notifier)
+        .deletePreset(updated.id);
     expect(deletedFirst, isTrue);
 
-    expect(await db.getSessionsForProfile(updated.id), isEmpty);
+    expect(await db.getSessionsForPreset(updated.id), isEmpty);
     expect(await db.getTelemetryForSession('run_preserve_1'), isEmpty);
 
-    final nextActive = await container.read(activeProfileProvider.future);
+    final nextActive = await container.read(activePresetProvider.future);
     expect(nextActive.id, second.id);
     expect(nextActive.isActive, isTrue);
-    expect(await ActiveProfileIdStore.read(), second.id);
+    expect(await ActivePresetIdStore.read(), second.id);
   });
 
   testWidgets(
-      'ProfilesScreen supports creating, validating, editing, switching, and cascade-deleting profiles',
+      'PresetsScreen supports creating, validating, editing, switching, and cascade-deleting presets',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -134,11 +134,11 @@ void main() {
     final db = DbHelper.withDatabase(rawDb);
     addTearDown(db.close);
 
-    final seeded = await db.getActiveProfile();
+    final seeded = await db.getActivePreset();
     await db.saveSessionWithTelemetry(
       session: RehearsalSession(
         id: 'seed_run_1',
-        profileId: seeded.id,
+        presetId: seeded.id,
         startTimestamp: 1700000100000,
         actualDurationSeconds: 45,
         totalWords: 110,
@@ -164,37 +164,37 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 400));
 
-    // Navigate to Profiles tab.
-    await tester.tap(find.text('Profiles'));
+    // Navigate to Presets tab.
+    await tester.tap(find.text('Presets'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byType(ProfilesScreen), findsOneWidget);
+    expect(find.byType(PresetsScreen), findsOneWidget);
     expect(find.text('Target Cadence'), findsOneWidget);
     expect(find.text('Duration & Rush Limit'), findsOneWidget);
-    expect(find.text('Saved Profiles'), findsOneWidget);
+    expect(find.text('Saved Presets'), findsOneWidget);
 
-    // Open New Speech Profile editor sheet.
-    await tester.tap(find.byKey(ProfilesScreen.createProfileButtonKey));
+    // Open New Speech Preset editor sheet.
+    await tester.tap(find.byKey(PresetsScreen.createPresetButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('New Speech Profile'), findsOneWidget);
+    expect(find.text('New Speech Preset'), findsOneWidget);
 
     // Validate duplicate title & invalid WPM bounds.
     await tester.enterText(
-      find.byKey(ProfileEditorSheet.titleFieldKey),
+      find.byKey(PresetEditorSheet.titleFieldKey),
       'capstone defense',
     );
-    await tester.enterText(find.byKey(ProfileEditorSheet.minWpmFieldKey), '150');
-    await tester.enterText(find.byKey(ProfileEditorSheet.maxWpmFieldKey), '140');
-    await tester.enterText(find.byKey(ProfileEditorSheet.rushFieldKey), '135');
-    await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.enterText(find.byKey(PresetEditorSheet.minWpmFieldKey), '150');
+    await tester.enterText(find.byKey(PresetEditorSheet.maxWpmFieldKey), '140');
+    await tester.enterText(find.byKey(PresetEditorSheet.rushFieldKey), '135');
+    await tester.ensureVisible(find.byKey(PresetEditorSheet.submitButtonKey));
+    await tester.tap(find.byKey(PresetEditorSheet.submitButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(
-      find.text('A profile with this title already exists.'),
+      find.text('A preset with this title already exists.'),
       findsOneWidget,
     );
     expect(find.text('Must be > Min'), findsOneWidget);
@@ -202,20 +202,20 @@ void main() {
 
     // Fix fields, toggle Set Target Duration OFF (Open-Ended), and create.
     await tester.enterText(
-      find.byKey(ProfileEditorSheet.titleFieldKey),
+      find.byKey(PresetEditorSheet.titleFieldKey),
       'Investor Demo',
     );
-    await tester.enterText(find.byKey(ProfileEditorSheet.minWpmFieldKey), '135');
-    await tester.enterText(find.byKey(ProfileEditorSheet.maxWpmFieldKey), '160');
-    await tester.enterText(find.byKey(ProfileEditorSheet.rushFieldKey), '175');
-    await tester.ensureVisible(find.byKey(ProfileEditorSheet.durationToggleKey));
-    await tester.tap(find.byKey(ProfileEditorSheet.durationToggleKey));
+    await tester.enterText(find.byKey(PresetEditorSheet.minWpmFieldKey), '135');
+    await tester.enterText(find.byKey(PresetEditorSheet.maxWpmFieldKey), '160');
+    await tester.enterText(find.byKey(PresetEditorSheet.rushFieldKey), '175');
+    await tester.ensureVisible(find.byKey(PresetEditorSheet.durationToggleKey));
+    await tester.tap(find.byKey(PresetEditorSheet.durationToggleKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Open-Ended / No Limit'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.ensureVisible(find.byKey(PresetEditorSheet.submitButtonKey));
+    await tester.tap(find.byKey(PresetEditorSheet.submitButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -224,36 +224,36 @@ void main() {
     expect(find.text('135–160 WPM • Open'), findsOneWidget);
 
     // Edit Capstone Defense via popup menu and verify its session remains intact.
-    await tester.ensureVisible(find.byKey(ValueKey('profile_menu_${seeded.id}')));
-    await tester.tap(find.byKey(ValueKey('profile_menu_${seeded.id}')));
+    await tester.ensureVisible(find.byKey(ValueKey('preset_menu_${seeded.id}')));
+    await tester.tap(find.byKey(ValueKey('preset_menu_${seeded.id}')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Edit'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Edit Speech Profile'), findsOneWidget);
+    expect(find.text('Edit Speech Preset'), findsOneWidget);
 
     await tester.enterText(
-      find.byKey(ProfileEditorSheet.titleFieldKey),
+      find.byKey(PresetEditorSheet.titleFieldKey),
       'Capstone Final',
     );
-    await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
-    await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.ensureVisible(find.byKey(PresetEditorSheet.submitButtonKey));
+    await tester.tap(find.byKey(PresetEditorSheet.submitButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Capstone Final'), findsOneWidget);
-    expect((await db.getSessionsForProfile(seeded.id)).length, 1);
+    expect((await db.getSessionsForPreset(seeded.id)).length, 1);
 
     // Delete Capstone Final via popup menu and confirm cascade warning.
-    await tester.ensureVisible(find.byKey(ValueKey('profile_menu_${seeded.id}')));
-    await tester.tap(find.byKey(ValueKey('profile_menu_${seeded.id}')));
+    await tester.ensureVisible(find.byKey(ValueKey('preset_menu_${seeded.id}')));
+    await tester.tap(find.byKey(ValueKey('preset_menu_${seeded.id}')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Delete'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Delete Profile?'), findsOneWidget);
+    expect(find.text('Delete Preset?'), findsOneWidget);
     expect(
       find.textContaining('1 recorded rehearsal session'),
       findsOneWidget,
@@ -264,9 +264,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Capstone Final'), findsNothing);
-    expect(await db.getSessionsForProfile(seeded.id), isEmpty);
+    expect(await db.getSessionsForPreset(seeded.id), isEmpty);
 
-    // Switch back to Home and verify Investor Demo is the active profile.
+    // Switch back to Home and verify Investor Demo is the active preset.
     await tester.tap(find.text('Home'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

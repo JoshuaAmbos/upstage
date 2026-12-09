@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 @immutable
 class RehearsalSession {
   final String id;
-  final String profileId;
+  final String presetId;
   final int startTimestamp;
   final int actualDurationSeconds;
   final int totalWords;
@@ -15,7 +15,7 @@ class RehearsalSession {
 
   const RehearsalSession({
     required this.id,
-    required this.profileId,
+    required this.presetId,
     required this.startTimestamp,
     required this.actualDurationSeconds,
     required this.totalWords,
@@ -60,7 +60,7 @@ class RehearsalSession {
   Map<String, Object?> toMap() {
     return {
       'id': id,
-      'profile_id': profileId,
+      'preset_id': presetId,
       'start_timestamp': startTimestamp,
       'actual_duration_seconds': actualDurationSeconds,
       'total_words': totalWords,
@@ -79,7 +79,7 @@ class RehearsalSession {
   }) {
     return RehearsalSession(
       id: id,
-      profileId: profileId,
+      presetId: presetId,
       startTimestamp: startTimestamp,
       actualDurationSeconds: actualDurationSeconds,
       totalWords: totalWords,
@@ -95,7 +95,7 @@ class RehearsalSession {
   factory RehearsalSession.fromMap(Map<String, Object?> map) {
     return RehearsalSession(
       id: map['id'] as String,
-      profileId: map['profile_id'] as String,
+      presetId: map['preset_id'] as String,
       startTimestamp: (map['start_timestamp'] as num).toInt(),
       actualDurationSeconds: (map['actual_duration_seconds'] as num).toInt(),
       totalWords: (map['total_words'] as num).toInt(),

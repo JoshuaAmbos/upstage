@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../features/profiles/presentation/providers/profile_providers.dart';
+import '../../features/presets/presentation/providers/preset_providers.dart';
 import '../../features/sessions/presentation/providers/session_providers.dart';
 import '../services/avatar_storage_service.dart';
 import '../services/sync_service.dart';
@@ -157,10 +157,10 @@ class AuthController {
     }
     await _ref.read(dbHelperProvider).clearLocalUserData();
     await PrefsSyncStore.clearUserOwnedPrefs();
-    _ref.invalidate(profilesListProvider);
-    _ref.invalidate(activeProfileProvider);
-    _ref.invalidate(activeProfileSessionsProvider);
-    _ref.invalidate(profileSessionCountsProvider);
+    _ref.invalidate(presetsListProvider);
+    _ref.invalidate(activePresetProvider);
+    _ref.invalidate(activePresetSessionsProvider);
+    _ref.invalidate(presetSessionCountsProvider);
     _ref.invalidate(userAvatarProvider);
     _ref.invalidate(speakerNameProvider);
   }

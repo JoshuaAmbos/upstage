@@ -1,12 +1,12 @@
 import 'package:cce106_upstage/core/database/db_helper.dart';
-import 'package:cce106_upstage/core/models/target_profile.dart';
+import 'package:cce106_upstage/core/models/target_preset.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/providers/plan_provider.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/widgets/paywall_sheet.dart';
 import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
-import 'package:cce106_upstage/features/profiles/presentation/profiles_screen.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/presets/presentation/presets_screen.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/settings/presentation/settings_screen.dart';
 import 'package:flutter/material.dart';
@@ -90,7 +90,7 @@ void main() {
     expect(find.text('Upstage Free'), findsOneWidget);
   });
 
-  testWidgets('ProfilesScreen gates creating a 3rd profile on Free and unlocks via PaywallSheet',
+  testWidgets('PresetsScreen gates creating a 3rd preset on Free and unlocks via PaywallSheet',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -99,14 +99,14 @@ void main() {
     final db = await _openTestDb();
     addTearDown(db.close);
 
-    // Seed a 2nd profile (default Capstone Defense + 5-Minute Pitch = 2/2 Free).
+    // Seed a 2nd preset (default Capstone Defense + 5-Minute Pitch = 2/2 Free).
     final container = ProviderContainer(
       overrides: [dbHelperProvider.overrideWithValue(db)],
     );
-    await container.read(activeProfileProvider.future);
+    await container.read(activePresetProvider.future);
     await container
-        .read(activeProfileProvider.notifier)
-        .createProfile(TargetProfile.presets[1], setActive: false);
+        .read(activePresetProvider.notifier)
+        .createPreset(TargetPreset.presets[1], setActive: false);
     container.dispose();
 
     await tester.pumpWidget(
@@ -114,7 +114,7 @@ void main() {
         overrides: [dbHelperProvider.overrideWithValue(db)],
         child: MaterialApp(
           theme: AppTheme.darkTheme,
-          home: const ProfilesScreen(),
+          home: const PresetsScreen(),
         ),
       ),
     );
@@ -123,18 +123,18 @@ void main() {
 
     expect(find.text('2/2'), findsOneWidget);
 
-    await tester.tap(find.byKey(ProfilesScreen.createProfileButtonKey));
+    await tester.tap(find.byKey(PresetsScreen.createPresetButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('Unlock Unlimited Profiles'), findsOneWidget);
+    expect(find.text('Unlock Unlimited Presets'), findsOneWidget);
 
     await tester.tap(find.byKey(PaywallSheet.activateProButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(AppPrefsCache.isPro, isTrue);
-    expect(find.text('New Speech Profile'), findsOneWidget);
+    expect(find.text('New Speech Preset'), findsOneWidget);
   });
 
   testWidgets('HomeScreen All Runs sheet locks sessions beyond 5 on Free and unlocks on Pro',
@@ -146,12 +146,12 @@ void main() {
     final db = await _openTestDb();
     addTearDown(db.close);
 
-    final active = await db.getActiveProfile();
+    final active = await db.getActivePreset();
     for (int i = 0; i < 6; i++) {
       await db.saveSessionWithTelemetry(
         session: RehearsalSession(
           id: 'session_limit_$i',
-          profileId: active.id,
+          presetId: active.id,
           startTimestamp: 1700000000000 + (i * 60000),
           actualDurationSeconds: 60,
           totalWords: 140,

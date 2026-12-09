@@ -6,7 +6,7 @@ import 'package:cce106_upstage/core/widgets/paywall_sheet.dart';
 import 'package:cce106_upstage/features/home/presentation/main_shell.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
-import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/settings/presentation/settings_screen.dart';
 import 'package:flutter/material.dart';
@@ -47,11 +47,11 @@ void main() {
     final db = await _openTestDb();
     addTearDown(db.close);
 
-    final active = await db.getActiveProfile();
+    final active = await db.getActivePreset();
     await db.saveSessionWithTelemetry(
       session: RehearsalSession(
         id: 'me_test_run_1',
-        profileId: active.id,
+        presetId: active.id,
         startTimestamp: 1700000100000,
         actualDurationSeconds: 90,
         totalWords: 210,
@@ -91,7 +91,7 @@ void main() {
     expect(find.text('Joshua Ambos'), findsNWidgets(2));
     expect(find.text('Local Speaker Profile'), findsOneWidget);
     expect(find.text('Local'), findsOneWidget);
-    expect(find.text('Saved Profiles'), findsOneWidget);
+    expect(find.text('Saved Presets'), findsOneWidget);
     expect(find.text('Completed Runs'), findsOneWidget);
     expect(find.text('1'), findsNWidgets(2));
 

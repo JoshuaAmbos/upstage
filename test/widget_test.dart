@@ -1,4 +1,4 @@
-import 'package:cce106_upstage/core/models/target_profile.dart';
+import 'package:cce106_upstage/core/models/target_preset.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/theme/hud_colors.dart';
 import 'package:cce106_upstage/core/widgets/pacing_spectrum_bar.dart';
@@ -8,7 +8,7 @@ import 'package:cce106_upstage/main.dart';
 import 'package:cce106_upstage/screens/onboarding/get_started_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/onboarding_ready_screen.dart';
-import 'package:cce106_upstage/screens/onboarding/profile_setup_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/preset_setup_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/what_is_your_name_screen.dart';
 import 'package:cce106_upstage/screens/onboarding/widgets/onboarding_back_button.dart';
 import 'package:cce106_upstage/screens/onboarding/widgets/onboarding_step_dots.dart';
@@ -152,18 +152,18 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
-    TargetProfile? selected;
+    TargetPreset? selected;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme,
-        home: ProfileSetupScreen(
+        home: PresetSetupScreen(
           speakerName: 'Josh',
-          onContinue: (profile) => selected = profile,
+          onContinue: (preset) => selected = preset,
         ),
       ),
     );
 
-    expect(find.text("Let's set up your first target,\nJosh!"), findsOneWidget);
+    expect(find.text("Let's set up your first preset,\nJosh!"), findsOneWidget);
     expect(find.byType(PacingSpectrumBar), findsNWidgets(3));
 
     await tester.ensureVisible(find.text('Custom'));
@@ -176,7 +176,7 @@ void main() {
     await tester.ensureVisible(find.text('Continue'));
     await tester.tap(find.text('Continue'));
     await tester.pump();
-    expect(find.text('Please enter a profile title.'), findsOneWidget);
+    expect(find.text('Please enter a preset title.'), findsOneWidget);
     expect(selected, isNull);
 
     final fields = find.byType(TextFormField);
@@ -244,8 +244,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(OnboardingFlowScreen), findsOneWidget);
-    expect(find.byType(ProfileSetupStep), findsOneWidget);
-    expect(find.text("Let's set up your first target,\nJosh!"), findsOneWidget);
+    expect(find.byType(PresetSetupStep), findsOneWidget);
+    expect(find.text("Let's set up your first preset,\nJosh!"), findsOneWidget);
 
     await tester.tap(find.text('5-Minute Pitch'));
     await tester.pump();
@@ -269,7 +269,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.byType(ProfileSetupStep), findsOneWidget);
+    expect(find.byType(PresetSetupStep), findsOneWidget);
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
@@ -317,7 +317,7 @@ void main() {
     await tester.pump();
     expect(started, isTrue);
 
-    await tester.tap(find.text('Profiles'));
+    await tester.tap(find.text('Presets'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(

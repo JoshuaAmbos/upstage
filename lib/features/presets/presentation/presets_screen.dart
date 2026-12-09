@@ -9,26 +9,26 @@ import '../../../core/widgets/paywall_sheet.dart';
 import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/pulsing_hero_fab.dart';
 import '../../settings/presentation/settings_screen.dart';
-import '../domain/speech_profile.dart';
-import 'providers/profile_providers.dart';
-import 'widgets/profile_editor_sheet.dart';
+import '../domain/speech_preset.dart';
+import 'providers/preset_providers.dart';
+import 'widgets/preset_editor_sheet.dart';
 
-class ProfilesScreen extends StatelessWidget {
-  static const Key createProfileButtonKey = Key('profiles_create_button');
-  static const Key settingsButtonKey = Key('profiles_settings_button');
+class PresetsScreen extends StatelessWidget {
+  static const Key createPresetButtonKey = Key('presets_create_button');
+  static const Key settingsButtonKey = Key('presets_settings_button');
 
-  const ProfilesScreen({super.key});
+  const PresetsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return const EnsureProviderScope(
-      child: _ProfilesScreenBody(),
+      child: _PresetsScreenBody(),
     );
   }
 }
 
-class _ProfilesScreenBody extends ConsumerWidget {
-  const _ProfilesScreenBody();
+class _PresetsScreenBody extends ConsumerWidget {
+  const _PresetsScreenBody();
 
   Future<void> _openCreateSheet(
     BuildContext context, {
@@ -38,11 +38,11 @@ class _ProfilesScreenBody extends ConsumerWidget {
     if (isAtFreeLimit) {
       final unlocked = await showPaywallSheet(
         context,
-        feature: ProFeature.unlimitedProfiles,
+        feature: ProFeature.unlimitedPresets,
       );
       if (!unlocked || !context.mounted) return;
     }
-    final created = await showProfileEditorSheet(context);
+    final created = await showPresetEditorSheet(context);
     if (created != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -55,12 +55,12 @@ class _ProfilesScreenBody extends ConsumerWidget {
 
   Future<void> _openEditSheet(
     BuildContext context,
-    SpeechProfile profile,
+    SpeechPreset preset,
   ) async {
     HapticFeedback.selectionClick();
-    final updated = await showProfileEditorSheet(
+    final updated = await showPresetEditorSheet(
       context,
-      initialProfile: profile,
+      initialPreset: preset,
     );
     if (updated != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -72,23 +72,23 @@ class _ProfilesScreenBody extends ConsumerWidget {
     }
   }
 
-  Future<void> _duplicateProfile(
+  Future<void> _duplicatePreset(
     BuildContext context,
     WidgetRef ref,
-    SpeechProfile profile, {
+    SpeechPreset preset, {
     required bool isAtFreeLimit,
   }) async {
     HapticFeedback.selectionClick();
     if (isAtFreeLimit) {
       final unlocked = await showPaywallSheet(
         context,
-        feature: ProFeature.unlimitedProfiles,
+        feature: ProFeature.unlimitedPresets,
       );
       if (!unlocked || !context.mounted) return;
     }
     final copy = await ref
-        .read(activeProfileProvider.notifier)
-        .duplicateProfile(profile);
+        .read(activePresetProvider.notifier)
+        .duplicatePreset(preset);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -99,20 +99,20 @@ class _ProfilesScreenBody extends ConsumerWidget {
     }
   }
 
-  Future<void> _confirmAndDeleteProfile({
+  Future<void> _confirmAndDeletePreset({
     required BuildContext context,
     required WidgetRef ref,
-    required SpeechProfile profile,
+    required SpeechPreset preset,
     required int sessionCount,
   }) async {
     HapticFeedback.selectionClick();
     final colors = context.colors;
 
     final sessionWarning = sessionCount > 0
-        ? 'This will permanently delete "${profile.title}" along with $sessionCount recorded rehearsal ${sessionCount == 1 ? 'session' : 'sessions'}.'
-        : 'This will permanently delete "${profile.title}".';
-    final activeNote = profile.isActive
-        ? ' Another saved profile will automatically become active.'
+        ? 'This will permanently delete "${preset.title}" along with $sessionCount recorded rehearsal ${sessionCount == 1 ? 'session' : 'sessions'}.'
+        : 'This will permanently delete "${preset.title}".';
+    final activeNote = preset.isActive
+        ? ' Another saved preset will automatically become active.'
         : '';
 
     final confirmed = await showDialog<bool>(
@@ -124,7 +124,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
             borderRadius: BorderRadius.circular(18),
           ),
           title: Text(
-            'Delete Profile?',
+            'Delete Preset?',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -163,12 +163,12 @@ class _ProfilesScreenBody extends ConsumerWidget {
 
     if (confirmed != true) return;
     final deleted = await ref
-        .read(activeProfileProvider.notifier)
-        .deleteProfile(profile.id);
+        .read(activePresetProvider.notifier)
+        .deletePreset(preset.id);
     if (deleted && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Deleted "${profile.title}".'),
+          content: Text('Deleted "${preset.title}".'),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -179,22 +179,22 @@ class _ProfilesScreenBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final isPro = ref.watch(isProProvider);
-    final profilesAsync = ref.watch(profilesListProvider);
-    final activeAsync = ref.watch(activeProfileProvider);
-    final countsAsync = ref.watch(profileSessionCountsProvider);
+    final presetsAsync = ref.watch(presetsListProvider);
+    final activeAsync = ref.watch(activePresetProvider);
+    final countsAsync = ref.watch(presetSessionCountsProvider);
 
-    final profiles = profilesAsync.value ?? const <SpeechProfile>[];
+    final presets = presetsAsync.value ?? const <SpeechPreset>[];
     final bool isAtFreeLimit =
-        !isPro && profiles.length >= PlanLimits.maxFreeProfiles;
-    final SpeechProfile activeProfile = activeAsync.value ??
-        (profiles.isNotEmpty
-            ? profiles.firstWhere(
+        !isPro && presets.length >= PlanLimits.maxFreePresets;
+    final SpeechPreset activePreset = activeAsync.value ??
+        (presets.isNotEmpty
+            ? presets.firstWhere(
                 (p) => p.isActive,
-                orElse: () => profiles.first,
+                orElse: () => presets.first,
               )
-            : SpeechProfile.defaultCapstone());
+            : SpeechPreset.defaultCapstone());
     final sessionCounts = countsAsync.value ?? const <String, int>{};
-    final bool canDeleteProfiles = profiles.length > 1;
+    final bool canDeletePresets = presets.length > 1;
 
     return Material(
       color: colors.surfaceLevel0,
@@ -214,7 +214,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Profiles',
+                          'Presets',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -246,7 +246,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                       color: colors.surfaceLevel1,
                       shape: const CircleBorder(),
                       child: IconButton(
-                        key: ProfilesScreen.settingsButtonKey,
+                        key: PresetsScreen.settingsButtonKey,
                         tooltip: 'Settings',
                         padding: EdgeInsets.zero,
                         icon: Icon(
@@ -270,14 +270,14 @@ class _ProfilesScreenBody extends ConsumerWidget {
               _buildHeroBanner(
                 context: context,
                 colors: colors,
-                activeProfile: activeProfile,
+                activePreset: activePreset,
                 isAtFreeLimit: isAtFreeLimit,
               ),
               const SizedBox(height: 14),
               _buildCalibrationCard(
                 context: context,
                 colors: colors,
-                activeProfile: activeProfile,
+                activePreset: activePreset,
               ),
               const SizedBox(height: 20),
               Row(
@@ -287,7 +287,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            'Saved Profiles',
+                            'Saved Presets',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -310,8 +310,8 @@ class _ProfilesScreenBody extends ConsumerWidget {
                           ),
                           child: Text(
                             isPro
-                                ? '${profiles.length}'
-                                : '${profiles.length}/${PlanLimits.maxFreeProfiles}',
+                                ? '${presets.length}'
+                                : '${presets.length}/${PlanLimits.maxFreePresets}',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
@@ -328,7 +328,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                     GestureDetector(
                       onTap: () => showPaywallSheet(
                         context,
-                        feature: ProFeature.unlimitedProfiles,
+                        feature: ProFeature.unlimitedPresets,
                       ),
                       child: const ProBadge(
                         label: 'GO PRO',
@@ -339,19 +339,19 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              if (profilesAsync.isLoading && profiles.isEmpty)
+              if (presetsAsync.isLoading && presets.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 36),
                   child: Center(child: CircularProgressIndicator()),
                 )
               else
-                _buildSavedProfilesList(
+                _buildSavedPresetsList(
                   context: context,
                   ref: ref,
                   colors: colors,
-                  profiles: profiles,
+                  presets: presets,
                   sessionCounts: sessionCounts,
-                  canDeleteProfiles: canDeleteProfiles,
+                  canDeletePresets: canDeletePresets,
                   isAtFreeLimit: isAtFreeLimit,
                 ),
             ],
@@ -364,7 +364,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
   Widget _buildHeroBanner({
     required BuildContext context,
     required UpstageColors colors,
-    required SpeechProfile activeProfile,
+    required SpeechPreset activePreset,
     required bool isAtFreeLimit,
   }) {
     return Stack(
@@ -385,7 +385,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'ACTIVE SPEECH PROFILE',
+                  'ACTIVE SPEECH PRESET',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -397,7 +397,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  activeProfile.title,
+                  activePreset.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -410,7 +410,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${activeProfile.wpmRangeLabel} • ${activeProfile.shortDurationLabel}',
+                  '${activePreset.wpmRangeLabel} • ${activePreset.shortDurationLabel}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -451,9 +451,9 @@ class _ProfilesScreenBody extends ConsumerWidget {
           right: 8,
           bottom: 0,
           child: PulsingHeroFab(
-            buttonKey: ProfilesScreen.createProfileButtonKey,
+            buttonKey: PresetsScreen.createPresetButtonKey,
             icon: Icons.add_rounded,
-            tooltip: 'New Profile',
+            tooltip: 'New Preset',
             ringBorderColor: colors.surfaceLevel0,
             onPressed: () =>
                 _openCreateSheet(context, isAtFreeLimit: isAtFreeLimit),
@@ -466,7 +466,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
   Widget _buildCalibrationCard({
     required BuildContext context,
     required UpstageColors colors,
-    required SpeechProfile activeProfile,
+    required SpeechPreset activePreset,
   }) {
     return Container(
       width: double.infinity,
@@ -481,9 +481,9 @@ class _ProfilesScreenBody extends ConsumerWidget {
             Expanded(
               child: _CalibrationColumn(
                 topLabel: 'Target Cadence',
-                value: activeProfile.wpmRangeLabel,
+                value: activePreset.wpmRangeLabel,
                 bottomLabel: 'Target Zone',
-                onTap: () => _openEditSheet(context, activeProfile),
+                onTap: () => _openEditSheet(context, activePreset),
               ),
             ),
             Container(
@@ -494,9 +494,9 @@ class _ProfilesScreenBody extends ConsumerWidget {
             Expanded(
               child: _CalibrationColumn(
                 topLabel: 'Duration & Rush Limit',
-                value: activeProfile.shortDurationLabel,
-                bottomLabel: 'Rush > ${activeProfile.rushThreshold} WPM',
-                onTap: () => _openEditSheet(context, activeProfile),
+                value: activePreset.shortDurationLabel,
+                bottomLabel: 'Rush > ${activePreset.rushThreshold} WPM',
+                onTap: () => _openEditSheet(context, activePreset),
               ),
             ),
           ],
@@ -505,13 +505,13 @@ class _ProfilesScreenBody extends ConsumerWidget {
     );
   }
 
-  Widget _buildSavedProfilesList({
+  Widget _buildSavedPresetsList({
     required BuildContext context,
     required WidgetRef ref,
     required UpstageColors colors,
-    required List<SpeechProfile> profiles,
+    required List<SpeechPreset> presets,
     required Map<String, int> sessionCounts,
-    required bool canDeleteProfiles,
+    required bool canDeletePresets,
     required bool isAtFreeLimit,
   }) {
     return Material(
@@ -520,32 +520,32 @@ class _ProfilesScreenBody extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          for (int i = 0; i < profiles.length; i++) ...[
-            _SavedProfileRow(
-              profile: profiles[i],
-              canDelete: canDeleteProfiles,
+          for (int i = 0; i < presets.length; i++) ...[
+            _SavedPresetRow(
+              preset: presets[i],
+              canDelete: canDeletePresets,
               onActivate: () {
-                if (profiles[i].isActive) return;
+                if (presets[i].isActive) return;
                 HapticFeedback.selectionClick();
                 ref
-                    .read(activeProfileProvider.notifier)
-                    .setActiveProfile(profiles[i].id);
+                    .read(activePresetProvider.notifier)
+                    .setActivePreset(presets[i].id);
               },
-              onEdit: () => _openEditSheet(context, profiles[i]),
-              onDuplicate: () => _duplicateProfile(
+              onEdit: () => _openEditSheet(context, presets[i]),
+              onDuplicate: () => _duplicatePreset(
                 context,
                 ref,
-                profiles[i],
+                presets[i],
                 isAtFreeLimit: isAtFreeLimit,
               ),
-              onDelete: () => _confirmAndDeleteProfile(
+              onDelete: () => _confirmAndDeletePreset(
                 context: context,
                 ref: ref,
-                profile: profiles[i],
-                sessionCount: sessionCounts[profiles[i].id] ?? 0,
+                preset: presets[i],
+                sessionCount: sessionCounts[presets[i].id] ?? 0,
               ),
             ),
-            if (i < profiles.length - 1)
+            if (i < presets.length - 1)
               Container(
                 height: 1,
                 color: colors.surfaceLevel0,
@@ -647,16 +647,16 @@ class _CalibrationColumn extends StatelessWidget {
   }
 }
 
-class _SavedProfileRow extends StatelessWidget {
-  final SpeechProfile profile;
+class _SavedPresetRow extends StatelessWidget {
+  final SpeechPreset preset;
   final bool canDelete;
   final VoidCallback onActivate;
   final VoidCallback onEdit;
   final VoidCallback onDuplicate;
   final VoidCallback onDelete;
 
-  const _SavedProfileRow({
-    required this.profile,
+  const _SavedPresetRow({
+    required this.preset,
     required this.canDelete,
     required this.onActivate,
     required this.onEdit,
@@ -669,7 +669,7 @@ class _SavedProfileRow extends StatelessWidget {
     final colors = context.colors;
 
     return Material(
-      key: ValueKey('profile_card_${profile.id}'),
+      key: ValueKey('preset_card_${preset.id}'),
       color: Colors.transparent,
       child: InkWell(
         onTap: onActivate,
@@ -685,7 +685,7 @@ class _SavedProfileRow extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            profile.title,
+                            preset.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -695,7 +695,7 @@ class _SavedProfileRow extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (profile.isActive) ...[
+                        if (preset.isActive) ...[
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -721,7 +721,7 @@ class _SavedProfileRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${profile.wpmRangeLabel} • ${profile.compactDurationLabel}',
+                      '${preset.wpmRangeLabel} • ${preset.compactDurationLabel}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -735,8 +735,8 @@ class _SavedProfileRow extends StatelessWidget {
                 ),
               ),
               PopupMenuButton<String>(
-                key: ValueKey('profile_menu_${profile.id}'),
-                tooltip: 'Profile actions',
+                key: ValueKey('preset_menu_${preset.id}'),
+                tooltip: 'Preset actions',
                 color: colors.surfaceLevel1,
                 icon: Icon(
                   Icons.more_vert_rounded,
@@ -756,7 +756,7 @@ class _SavedProfileRow extends StatelessWidget {
                   }
                 },
                 itemBuilder: (_) => [
-                  if (!profile.isActive)
+                  if (!preset.isActive)
                     const PopupMenuItem<String>(
                       value: 'activate',
                       child: Text('Set as Active'),

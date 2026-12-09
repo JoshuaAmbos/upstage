@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
-import '../../../core/models/target_profile.dart';
+import '../../../core/models/target_preset.dart';
 
-const Uuid _profileUuid = Uuid();
+const Uuid _presetUuid = Uuid();
 
 @immutable
-class SpeechProfile {
+class SpeechPreset {
   final String id;
   final String title;
   final int minWpm;
@@ -15,7 +15,7 @@ class SpeechProfile {
   final bool isActive;
   final int createdAt;
 
-  const SpeechProfile({
+  const SpeechPreset({
     required this.id,
     required this.title,
     required this.minWpm,
@@ -26,13 +26,13 @@ class SpeechProfile {
     required this.createdAt,
   });
 
-  static const String defaultCapstoneId = 'profile_capstone_defense';
-  static const String deletedProfileTitle = 'Deleted Profile';
+  static const String defaultCapstoneId = 'preset_capstone_defense';
+  static const String deletedPresetTitle = 'Deleted Preset';
 
-  factory SpeechProfile.deletedFallback(String id) {
-    return SpeechProfile(
+  factory SpeechPreset.deletedFallback(String id) {
+    return SpeechPreset(
       id: id,
-      title: deletedProfileTitle,
+      title: deletedPresetTitle,
       minWpm: 130,
       maxWpm: 155,
       rushThreshold: 170,
@@ -42,13 +42,13 @@ class SpeechProfile {
   }
 
   bool get isDeletedFallback =>
-      createdAt == 0 && title == deletedProfileTitle;
+      createdAt == 0 && title == deletedPresetTitle;
 
   String get specSummary =>
       '$wpmRangeLabel • $durationLabel • Rush >$rushThreshold';
 
-  factory SpeechProfile.defaultCapstone({int? createdAt}) {
-    return SpeechProfile(
+  factory SpeechPreset.defaultCapstone({int? createdAt}) {
+    return SpeechPreset(
       id: defaultCapstoneId,
       title: 'Capstone Defense',
       minWpm: 130,
@@ -60,28 +60,28 @@ class SpeechProfile {
     );
   }
 
-  factory SpeechProfile.fromTargetProfile(
-    TargetProfile profile, {
+  factory SpeechPreset.fromTargetPreset(
+    TargetPreset preset, {
     String? id,
     bool isActive = false,
     int? createdAt,
   }) {
     final now = createdAt ?? DateTime.now().millisecondsSinceEpoch;
-    return SpeechProfile(
-      id: id ?? 'profile_${_profileUuid.v4()}',
-      title: profile.title.trim(),
-      minWpm: profile.minWpm,
-      maxWpm: profile.maxWpm,
-      rushThreshold: profile.rushThreshold,
+    return SpeechPreset(
+      id: id ?? 'preset_${_presetUuid.v4()}',
+      title: preset.title.trim(),
+      minWpm: preset.minWpm,
+      maxWpm: preset.maxWpm,
+      rushThreshold: preset.rushThreshold,
       targetDurationSeconds:
-          profile.durationMinutes <= 0 ? 0 : profile.durationMinutes * 60,
+          preset.durationMinutes <= 0 ? 0 : preset.durationMinutes * 60,
       isActive: isActive,
       createdAt: now,
     );
   }
 
-  TargetProfile toTargetProfile() {
-    return TargetProfile(
+  TargetPreset toTargetPreset() {
+    return TargetPreset(
       title: title,
       minWpm: minWpm,
       maxWpm: maxWpm,
@@ -125,7 +125,7 @@ class SpeechProfile {
 
   String get rushThresholdLabel => '>$rushThreshold WPM';
 
-  SpeechProfile copyWith({
+  SpeechPreset copyWith({
     String? id,
     String? title,
     int? minWpm,
@@ -135,7 +135,7 @@ class SpeechProfile {
     bool? isActive,
     int? createdAt,
   }) {
-    return SpeechProfile(
+    return SpeechPreset(
       id: id ?? this.id,
       title: title ?? this.title,
       minWpm: minWpm ?? this.minWpm,
@@ -161,8 +161,8 @@ class SpeechProfile {
     };
   }
 
-  factory SpeechProfile.fromMap(Map<String, Object?> map) {
-    return SpeechProfile(
+  factory SpeechPreset.fromMap(Map<String, Object?> map) {
+    return SpeechPreset(
       id: map['id'] as String,
       title: map['title'] as String,
       minWpm: (map['min_wpm'] as num).toInt(),
@@ -177,7 +177,7 @@ class SpeechProfile {
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other is SpeechProfile &&
+        (other is SpeechPreset &&
             other.id == id &&
             other.title == title &&
             other.minWpm == minWpm &&

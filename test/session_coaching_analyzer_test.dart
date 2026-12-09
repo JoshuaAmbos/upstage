@@ -1,5 +1,5 @@
 import 'package:cce106_upstage/core/theme/app_theme.dart';
-import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
+import 'package:cce106_upstage/features/presets/domain/speech_preset.dart';
 import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
 import 'package:cce106_upstage/features/sessions/domain/session_coaching_analyzer.dart';
 import 'package:cce106_upstage/features/sessions/domain/telemetry_point.dart';
@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final profile = SpeechProfile.defaultCapstone(createdAt: 1000);
+  final preset = SpeechPreset.defaultCapstone(createdAt: 1000);
   // minWpm: 130, maxWpm: 155, rushThreshold: 170, targetDurationSeconds: 600
 
   RehearsalSession makeSession({
@@ -19,7 +19,7 @@ void main() {
   }) {
     return RehearsalSession(
       id: 'session_test',
-      profileId: profile.id,
+      presetId: preset.id,
       startTimestamp: 1700000000000,
       actualDurationSeconds: durationSeconds,
       totalWords: (averageWpm * durationSeconds / 60).round(),
@@ -41,7 +41,7 @@ void main() {
 
     final report = SessionCoachingAnalyzer.analyze(
       session: makeSession(durationSeconds: 30, paceConsistencyScore: 68),
-      profile: profile,
+      preset: preset,
       points: points,
     );
 
@@ -67,7 +67,7 @@ void main() {
         pauseCount: 0,
         paceConsistencyScore: 85,
       ),
-      profile: profile,
+      preset: preset,
       points: points,
     );
 
@@ -99,7 +99,7 @@ void main() {
         pauseCount: 2,
         paceConsistencyScore: 88,
       ),
-      profile: profile,
+      preset: preset,
       points: points,
     );
 
@@ -124,7 +124,7 @@ void main() {
         pauseCount: 1,
         paceConsistencyScore: 65,
       ),
-      profile: profile,
+      preset: preset,
       points: points,
     );
 

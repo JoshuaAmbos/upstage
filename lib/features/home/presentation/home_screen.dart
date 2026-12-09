@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_assets.dart';
-import '../../../core/models/target_profile.dart';
+import '../../../core/models/target_preset.dart';
 import '../../../core/models/user_avatar.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/plan_provider.dart';
@@ -13,9 +13,9 @@ import '../../../core/widgets/pulsing_hero_fab.dart';
 import '../../../core/widgets/speaker_avatar.dart';
 import '../../hud/presentation/hud_screen.dart';
 import '../../me/presentation/widgets/avatar_picker_sheet.dart';
-import '../../profiles/domain/speech_profile.dart';
-import '../../profiles/presentation/providers/profile_providers.dart';
-import '../../profiles/presentation/widgets/profile_editor_sheet.dart';
+import '../../presets/domain/speech_preset.dart';
+import '../../presets/presentation/providers/preset_providers.dart';
+import '../../presets/presentation/widgets/preset_editor_sheet.dart';
 import '../../sessions/domain/rehearsal_session.dart';
 import '../../sessions/presentation/providers/session_providers.dart';
 import '../../sessions/presentation/widgets/session_detail_sheet.dart';
@@ -23,7 +23,7 @@ import '../../settings/presentation/settings_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   static const Key settingsButtonKey = Key('home_settings_button');
-  static const Key switchProfileButtonKey = Key('home_switch_profile_button');
+  static const Key switchPresetButtonKey = Key('home_switch_preset_button');
   static const Key startPracticeButtonKey = Key('home_start_practice_button');
   static const Key viewAllRunsButtonKey = Key('home_view_all_runs_button');
   static const Key avgWpmCardKey = Key('home_avg_wpm_card');
@@ -31,14 +31,14 @@ class HomeScreen extends StatelessWidget {
   static const Key avatarButtonKey = Key('home_avatar_button');
 
   final String speakerName;
-  final TargetProfile activeProfile;
+  final TargetPreset activePreset;
   final VoidCallback? onStartPractice;
-  final VoidCallback? onOpenProfilesTab;
+  final VoidCallback? onOpenPresetsTab;
 
   const HomeScreen({
     super.key,
     this.speakerName = 'Speaker',
-    this.activeProfile = const TargetProfile(
+    this.activePreset = const TargetPreset(
       title: 'Capstone Defense',
       minWpm: 130,
       maxWpm: 155,
@@ -46,7 +46,7 @@ class HomeScreen extends StatelessWidget {
       durationMinutes: 10,
     ),
     this.onStartPractice,
-    this.onOpenProfilesTab,
+    this.onOpenPresetsTab,
   });
 
   @override
@@ -54,9 +54,9 @@ class HomeScreen extends StatelessWidget {
     return EnsureProviderScope(
       child: _HomeScreenBody(
         fallbackSpeakerName: speakerName,
-        fallbackProfile: activeProfile,
+        fallbackPreset: activePreset,
         onStartPractice: onStartPractice,
-        onOpenProfilesTab: onOpenProfilesTab,
+        onOpenPresetsTab: onOpenPresetsTab,
       ),
     );
   }
@@ -64,22 +64,22 @@ class HomeScreen extends StatelessWidget {
 
 class _HomeScreenBody extends ConsumerWidget {
   final String fallbackSpeakerName;
-  final TargetProfile fallbackProfile;
+  final TargetPreset fallbackPreset;
   final VoidCallback? onStartPractice;
-  final VoidCallback? onOpenProfilesTab;
+  final VoidCallback? onOpenPresetsTab;
 
   const _HomeScreenBody({
     required this.fallbackSpeakerName,
-    required this.fallbackProfile,
+    required this.fallbackPreset,
     required this.onStartPractice,
-    this.onOpenProfilesTab,
+    this.onOpenPresetsTab,
   });
 
-  Color _speedAccentColor(double wpm, SpeechProfile profile) {
-    if (wpm > profile.rushThreshold || wpm > profile.maxWpm) {
+  Color _speedAccentColor(double wpm, SpeechPreset preset) {
+    if (wpm > preset.rushThreshold || wpm > preset.maxWpm) {
       return AppColors.paceRushRed;
     }
-    if (wpm < profile.minWpm) {
+    if (wpm < preset.minWpm) {
       return AppColors.paceSlowBlue;
     }
     return AppColors.paceTargetGreen;
@@ -191,22 +191,22 @@ class _HomeScreenBody extends ConsumerWidget {
     return confirmed ?? false;
   }
 
-  void _openProfileSwitcher(
+  void _openPresetSwitcher(
     BuildContext context,
-    SpeechProfile currentProfile,
+    SpeechPreset currentPreset,
   ) {
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ProfileSwitcherSheet(currentProfileId: currentProfile.id),
+      builder: (_) => PresetSwitcherSheet(currentPresetId: currentPreset.id),
     );
   }
 
   void _openAllRunsSheet(
     BuildContext context,
-    SpeechProfile activeProfile,
+    SpeechPreset activePreset,
   ) {
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
@@ -214,7 +214,7 @@ class _HomeScreenBody extends ConsumerWidget {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AllRunsSheet(
-        activeProfile: activeProfile,
+        activePreset: activePreset,
         formatTimestamp: _formatSessionTimestamp,
         speedAccentColor: _speedAccentColor,
         confirmDelete: _confirmDeleteSession,
@@ -222,7 +222,7 @@ class _HomeScreenBody extends ConsumerWidget {
     );
   }
 
-  void _startSession(BuildContext context, SpeechProfile activeProfile) {
+  void _startSession(BuildContext context, SpeechPreset activePreset) {
     if (onStartPractice != null) {
       onStartPractice!();
       return;
@@ -230,7 +230,7 @@ class _HomeScreenBody extends ConsumerWidget {
     Navigator.of(context).push(
       MaterialPageRoute<HudSessionSummary>(
         builder: (_) => HudScreen(
-          speechProfile: activeProfile,
+          speechPreset: activePreset,
         ),
       ),
     );
@@ -242,8 +242,8 @@ class _HomeScreenBody extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final speakerAsync = ref.watch(speakerNameProvider);
     final userAvatar = ref.watch(userAvatarProvider);
-    final activeProfileAsync = ref.watch(activeProfileProvider);
-    final sessionsAsync = ref.watch(activeProfileSessionsProvider);
+    final activePresetAsync = ref.watch(activePresetProvider);
+    final sessionsAsync = ref.watch(activePresetSessionsProvider);
 
     final persistedName = speakerAsync.value?.trim() ?? '';
     final resolvedSpeakerName = persistedName.isNotEmpty
@@ -255,8 +255,8 @@ class _HomeScreenBody extends ConsumerWidget {
         ? resolvedSpeakerName.characters.first.toUpperCase()
         : 'U';
 
-    final SpeechProfile activeProfile = activeProfileAsync.value ??
-        SpeechProfile.fromTargetProfile(fallbackProfile, isActive: true);
+    final SpeechPreset activePreset = activePresetAsync.value ??
+        SpeechPreset.fromTargetPreset(fallbackPreset, isActive: true);
 
     final List<RehearsalSession> sessions = sessionsAsync.value ?? const [];
     final bool hasSessions = sessions.isNotEmpty;
@@ -302,15 +302,15 @@ class _HomeScreenBody extends ConsumerWidget {
                 _buildHeroBanner(
                   context: context,
                   colors: colors,
-                  activeProfile: activeProfile,
+                  activePreset: activePreset,
                 ),
                 const SizedBox(height: 14),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _buildProfileStatsSection(
+                  child: _buildPresetStatsSection(
                     context: context,
                     colors: colors,
-                    activeProfile: activeProfile,
+                    activePreset: activePreset,
                     sessions: sessions,
                     meanWpm: meanWpm,
                     meanConsistency: meanConsistency,
@@ -322,7 +322,7 @@ class _HomeScreenBody extends ConsumerWidget {
                   child: _buildSessionsHeader(
                     context: context,
                     colors: colors,
-                    activeProfile: activeProfile,
+                    activePreset: activePreset,
                     sessionCount: sessions.length,
                   ),
                 ),
@@ -334,7 +334,7 @@ class _HomeScreenBody extends ConsumerWidget {
                     ref: ref,
                     colors: colors,
                     sessions: recentSessions,
-                    activeProfile: activeProfile,
+                    activePreset: activePreset,
                   ),
                 ),
               ],
@@ -444,7 +444,7 @@ class _HomeScreenBody extends ConsumerWidget {
   Widget _buildHeroBanner({
     required BuildContext context,
     required UpstageColors colors,
-    required SpeechProfile activeProfile,
+    required SpeechPreset activePreset,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -458,7 +458,7 @@ class _HomeScreenBody extends ConsumerWidget {
               borderRadius: BorderRadius.circular(20),
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),
-                onTap: () => _openProfileSwitcher(context, activeProfile),
+                onTap: () => _openPresetSwitcher(context, activePreset),
                 child: Container(
                   width: double.infinity,
                   height: 148,
@@ -468,7 +468,7 @@ class _HomeScreenBody extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'ACTIVE SPEECH PROFILE',
+                        'ACTIVE SPEECH PRESET',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -480,7 +480,7 @@ class _HomeScreenBody extends ConsumerWidget {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        activeProfile.title,
+                        activePreset.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -492,7 +492,7 @@ class _HomeScreenBody extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${activeProfile.wpmRangeLabel} • ${activeProfile.durationLabel}',
+                        '${activePreset.wpmRangeLabel} • ${activePreset.durationLabel}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -504,13 +504,13 @@ class _HomeScreenBody extends ConsumerWidget {
                       ),
                       const SizedBox(height: 10),
                       Material(
-                        key: HomeScreen.switchProfileButtonKey,
+                        key: HomeScreen.switchPresetButtonKey,
                         color: Colors.white.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(999),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(999),
                           onTap: () =>
-                              _openProfileSwitcher(context, activeProfile),
+                              _openPresetSwitcher(context, activePreset),
                           child: const Padding(
                             padding: EdgeInsets.symmetric(
                               horizontal: 10,
@@ -578,7 +578,7 @@ class _HomeScreenBody extends ConsumerWidget {
               icon: Icons.mic_rounded,
               tooltip: 'Start Session',
               ringBorderColor: colors.surfaceLevel0,
-              onPressed: () => _startSession(context, activeProfile),
+              onPressed: () => _startSession(context, activePreset),
             ),
           ),
         ],
@@ -586,10 +586,10 @@ class _HomeScreenBody extends ConsumerWidget {
     );
   }
 
-  Widget _buildProfileStatsSection({
+  Widget _buildPresetStatsSection({
     required BuildContext context,
     required UpstageColors colors,
-    required SpeechProfile activeProfile,
+    required SpeechPreset activePreset,
     required List<RehearsalSession> sessions,
     required double meanWpm,
     required double meanConsistency,
@@ -597,7 +597,7 @@ class _HomeScreenBody extends ConsumerWidget {
     final bool hasSessions = sessions.isNotEmpty;
     final bool hasSpokenData = hasSessions && meanWpm > 0;
     final Color wpmColor = hasSpokenData
-        ? _speedAccentColor(meanWpm, activeProfile)
+        ? _speedAccentColor(meanWpm, activePreset)
         : colors.textMuted;
     final Color consistencyColor = !hasSpokenData
         ? colors.textMuted
@@ -609,10 +609,10 @@ class _HomeScreenBody extends ConsumerWidget {
 
     void handleOpenTargets() {
       HapticFeedback.selectionClick();
-      if (onOpenProfilesTab != null) {
-        onOpenProfilesTab!();
+      if (onOpenPresetsTab != null) {
+        onOpenPresetsTab!();
       } else {
-        showProfileEditorSheet(context, initialProfile: activeProfile);
+        showPresetEditorSheet(context, initialPreset: activePreset);
       }
     }
 
@@ -627,14 +627,14 @@ class _HomeScreenBody extends ConsumerWidget {
         child: Row(
           children: [
             Expanded(
-              child: _ProfileStatColumn(
+              child: _PresetStatColumn(
                 cardKey: HomeScreen.avgWpmCardKey,
                 label: 'Avg. Words-per-minute',
                 value: hasSpokenData ? '${meanWpm.round()} WPM' : '-- WPM',
                 valueColor: wpmColor,
                 onTap: () {
                   if (hasSessions) {
-                    _openAllRunsSheet(context, activeProfile);
+                    _openAllRunsSheet(context, activePreset);
                   } else {
                     handleOpenTargets();
                   }
@@ -647,7 +647,7 @@ class _HomeScreenBody extends ConsumerWidget {
               color: colors.surfaceLevel2,
             ),
             Expanded(
-              child: _ProfileStatColumn(
+              child: _PresetStatColumn(
                 cardKey: HomeScreen.paceConsistencyCardKey,
                 label: 'Pace Consistency %',
                 value: hasSpokenData
@@ -660,7 +660,7 @@ class _HomeScreenBody extends ConsumerWidget {
                     showSessionDetailSheet(
                       context: context,
                       session: sessions.first,
-                      profile: activeProfile,
+                      preset: activePreset,
                     );
                   } else {
                     handleOpenTargets();
@@ -677,7 +677,7 @@ class _HomeScreenBody extends ConsumerWidget {
   Widget _buildSessionsHeader({
     required BuildContext context,
     required UpstageColors colors,
-    required SpeechProfile activeProfile,
+    required SpeechPreset activePreset,
     required int sessionCount,
   }) {
     return Row(
@@ -687,7 +687,7 @@ class _HomeScreenBody extends ConsumerWidget {
             children: [
               Flexible(
                 child: Text(
-                  'Sessions for ${activeProfile.title}',
+                  'Sessions for ${activePreset.title}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -726,7 +726,7 @@ class _HomeScreenBody extends ConsumerWidget {
           const SizedBox(width: 8),
           TextButton(
             key: HomeScreen.viewAllRunsButtonKey,
-            onPressed: () => _openAllRunsSheet(context, activeProfile),
+            onPressed: () => _openAllRunsSheet(context, activePreset),
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               minimumSize: Size.zero,
@@ -751,7 +751,7 @@ class _HomeScreenBody extends ConsumerWidget {
     required WidgetRef ref,
     required UpstageColors colors,
     required List<RehearsalSession> sessions,
-    required SpeechProfile activeProfile,
+    required SpeechPreset activePreset,
   }) {
     if (sessions.isEmpty) {
       return Material(
@@ -795,7 +795,7 @@ class _HomeScreenBody extends ConsumerWidget {
               ref: ref,
               colors: colors,
               session: sessions[i],
-              profile: activeProfile,
+              preset: activePreset,
             ),
             if (i < sessions.length - 1)
               Container(
@@ -813,11 +813,11 @@ class _HomeScreenBody extends ConsumerWidget {
     required WidgetRef ref,
     required UpstageColors colors,
     required RehearsalSession session,
-    required SpeechProfile profile,
+    required SpeechPreset preset,
   }) {
     final bool hasPace = session.averageWpm > 0;
     final wpmColor = hasPace
-        ? _speedAccentColor(session.averageWpm, profile)
+        ? _speedAccentColor(session.averageWpm, preset)
         : colors.textMuted;
 
     return Dismissible(
@@ -840,7 +840,7 @@ class _HomeScreenBody extends ConsumerWidget {
         onTap: () => showSessionDetailSheet(
           context: context,
           session: session,
-          profile: profile,
+          preset: preset,
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -949,14 +949,14 @@ class _HomeScreenBody extends ConsumerWidget {
   }
 }
 
-class _ProfileStatColumn extends StatelessWidget {
+class _PresetStatColumn extends StatelessWidget {
   final Key? cardKey;
   final String label;
   final String value;
   final Color valueColor;
   final VoidCallback? onTap;
 
-  const _ProfileStatColumn({
+  const _PresetStatColumn({
     this.cardKey,
     required this.label,
     required this.value,
@@ -1030,13 +1030,13 @@ class _ProfileStatColumn extends StatelessWidget {
 }
 
 class _AllRunsSheet extends ConsumerWidget {
-  final SpeechProfile activeProfile;
+  final SpeechPreset activePreset;
   final String Function(int timestampMs) formatTimestamp;
-  final Color Function(double wpm, SpeechProfile profile) speedAccentColor;
+  final Color Function(double wpm, SpeechPreset preset) speedAccentColor;
   final Future<bool> Function(BuildContext context) confirmDelete;
 
   const _AllRunsSheet({
-    required this.activeProfile,
+    required this.activePreset,
     required this.formatTimestamp,
     required this.speedAccentColor,
     required this.confirmDelete,
@@ -1047,7 +1047,7 @@ class _AllRunsSheet extends ConsumerWidget {
     final colors = context.colors;
     final isPro = ref.watch(isProProvider);
     final sessions =
-        ref.watch(activeProfileSessionsProvider).value ?? const [];
+        ref.watch(activePresetSessionsProvider).value ?? const [];
     final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.78;
     final bool hasLockedRuns =
         !isPro && sessions.length > PlanLimits.maxFreeVisibleSessions;
@@ -1082,7 +1082,7 @@ class _AllRunsSheet extends ConsumerWidget {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Sessions for ${activeProfile.title}',
+                      'Sessions for ${activePreset.title}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1137,7 +1137,7 @@ class _AllRunsSheet extends ConsumerWidget {
                     final isLocked = !isPro &&
                         index >= PlanLimits.maxFreeVisibleSessions;
                     final wpmColor =
-                        speedAccentColor(session.averageWpm, activeProfile);
+                        speedAccentColor(session.averageWpm, activePreset);
 
                     return Material(
                       color: colors.surfaceLevel2,
@@ -1155,7 +1155,7 @@ class _AllRunsSheet extends ConsumerWidget {
                           showSessionDetailSheet(
                             context: context,
                             session: session,
-                            profile: activeProfile,
+                            preset: activePreset,
                           );
                         },
                         child: Opacity(
@@ -1287,28 +1287,28 @@ class _AllRunsSheet extends ConsumerWidget {
   }
 }
 
-class ProfileSwitcherSheet extends ConsumerWidget {
-  static const Key createCustomProfileChipKey =
-      Key('switcher_create_custom_profile');
+class PresetSwitcherSheet extends ConsumerWidget {
+  static const Key createCustomPresetChipKey =
+      Key('switcher_create_custom_preset');
 
-  final String currentProfileId;
+  final String currentPresetId;
 
-  const ProfileSwitcherSheet({
+  const PresetSwitcherSheet({
     super.key,
-    required this.currentProfileId,
+    required this.currentPresetId,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final isPro = ref.watch(isProProvider);
-    final profilesAsync = ref.watch(profilesListProvider);
-    final profiles = profilesAsync.value ?? const <SpeechProfile>[];
+    final presetsAsync = ref.watch(presetsListProvider);
+    final presets = presetsAsync.value ?? const <SpeechPreset>[];
     final bool isAtFreeLimit =
-        !isPro && profiles.length >= PlanLimits.maxFreeProfiles;
+        !isPro && presets.length >= PlanLimits.maxFreePresets;
     final existingTitles =
-        profiles.map((p) => p.title.trim().toLowerCase()).toSet();
-    final availablePresets = TargetProfile.presets
+        presets.map((p) => p.title.trim().toLowerCase()).toSet();
+    final availablePresets = TargetPreset.presets
         .where((preset) => !existingTitles.contains(preset.title.toLowerCase()))
         .toList();
     final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.82;
@@ -1344,7 +1344,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Switch Speech Profile',
+                        'Switch Speech Preset',
                         style: TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.bold,
@@ -1353,19 +1353,19 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                       ),
                     ),
                     TextButton.icon(
-                      key: ProfileSwitcherSheet.createCustomProfileChipKey,
+                      key: PresetSwitcherSheet.createCustomPresetChipKey,
                       onPressed: () async {
                         final navigator = Navigator.of(context);
                         navigator.pop();
                         if (isAtFreeLimit) {
                           final unlocked = await showPaywallSheet(
                             navigator.context,
-                            feature: ProFeature.unlimitedProfiles,
+                            feature: ProFeature.unlimitedPresets,
                           );
                           if (!unlocked || !navigator.mounted) return;
                         }
                         if (!navigator.mounted) return;
-                        await showProfileEditorSheet(navigator.context);
+                        await showPresetEditorSheet(navigator.context);
                       },
                       icon: Icon(
                         isAtFreeLimit ? Icons.lock_outline_rounded : Icons.add_rounded,
@@ -1377,16 +1377,16 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Home stats and sessions automatically scope to your active profile.',
+                  'Home stats and sessions automatically scope to your active preset.',
                   style: TextStyle(
                     fontSize: 13,
                     color: colors.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 16),
-                ...profiles.map((profile) {
+                ...presets.map((preset) {
                   final isSelected =
-                      profile.id == currentProfileId || profile.isActive;
+                      preset.id == currentPresetId || preset.isActive;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Material(
@@ -1398,8 +1398,8 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(14),
                         onTap: () async {
                           await ref
-                              .read(activeProfileProvider.notifier)
-                              .setActiveProfile(profile.id);
+                              .read(activePresetProvider.notifier)
+                              .setActivePreset(preset.id);
                           if (context.mounted) {
                             Navigator.of(context).pop();
                           }
@@ -1413,7 +1413,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      profile.title,
+                                      preset.title,
                                       style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w600,
@@ -1422,7 +1422,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '${profile.wpmRangeLabel} • ${profile.durationLabel} • Rush ${profile.rushThresholdLabel}',
+                                      '${preset.wpmRangeLabel} • ${preset.durationLabel} • Rush ${preset.rushThresholdLabel}',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         color: colors.textMuted,
@@ -1450,7 +1450,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                 if (availablePresets.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'ADD PRESET PROFILE',
+                    'ADD STARTER PRESET',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -1487,13 +1487,13 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                           if (isAtFreeLimit) {
                             final unlocked = await showPaywallSheet(
                               context,
-                              feature: ProFeature.unlimitedProfiles,
+                              feature: ProFeature.unlimitedPresets,
                             );
                             if (!unlocked || !context.mounted) return;
                           }
                           await ref
-                              .read(activeProfileProvider.notifier)
-                              .createProfile(preset, setActive: true);
+                              .read(activePresetProvider.notifier)
+                              .createPreset(preset, setActive: true);
                           if (context.mounted) {
                             Navigator.of(context).pop();
                           }

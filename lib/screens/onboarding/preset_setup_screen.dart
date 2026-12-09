@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/models/target_profile.dart';
+import '../../core/models/target_preset.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../core/widgets/pacing_spectrum_bar.dart';
 import 'onboarding_ready_screen.dart';
@@ -8,7 +8,7 @@ import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_route.dart';
 import 'widgets/onboarding_step_footer.dart';
 
-class ProfileSetupStep extends StatefulWidget {
+class PresetSetupStep extends StatefulWidget {
   static const int customOptionIndex = 3;
 
   final String speakerName;
@@ -22,7 +22,7 @@ class ProfileSetupStep extends StatefulWidget {
   final TextEditingController durationController;
   final VoidCallback onSubmitCustom;
 
-  const ProfileSetupStep({
+  const PresetSetupStep({
     super.key,
     required this.speakerName,
     required this.selectedIndex,
@@ -37,17 +37,17 @@ class ProfileSetupStep extends StatefulWidget {
   });
 
   @override
-  State<ProfileSetupStep> createState() => _ProfileSetupStepState();
+  State<PresetSetupStep> createState() => _PresetSetupStepState();
 }
 
-class _ProfileSetupStepState extends State<ProfileSetupStep> {
+class _PresetSetupStepState extends State<PresetSetupStep> {
   static const double _sliderMinWpm = 90;
   static const double _sliderMaxWpm = 200;
 
   final GlobalKey _customSectionKey = GlobalKey();
 
   bool get _isCustomSelected =>
-      widget.selectedIndex == ProfileSetupStep.customOptionIndex;
+      widget.selectedIndex == PresetSetupStep.customOptionIndex;
 
   @override
   void initState() {
@@ -58,7 +58,7 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
   }
 
   @override
-  void didUpdateWidget(covariant ProfileSetupStep oldWidget) {
+  void didUpdateWidget(covariant PresetSetupStep oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.minWpmController != widget.minWpmController) {
       oldWidget.minWpmController.removeListener(_onWpmTextChanged);
@@ -105,7 +105,7 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
     if (widget.selectedIndex == index) return;
     widget.onSelectOption(index);
 
-    if (index == ProfileSetupStep.customOptionIndex) {
+    if (index == PresetSetupStep.customOptionIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = _customSectionKey.currentContext;
         if (ctx != null) {
@@ -159,7 +159,7 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Let's set up your first target,\n${widget.speakerName}!",
+                  "Let's set up your first preset,\n${widget.speakerName}!",
                   style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.bold,
@@ -180,12 +180,12 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
                 ),
                 const SizedBox(height: 20),
                 ...List.generate(
-                  TargetProfile.presets.length,
+                  TargetPreset.presets.length,
                   (index) {
-                    final preset = TargetProfile.presets[index];
+                    final preset = TargetPreset.presets[index];
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: _ProfileOptionCard(
+                      child: _PresetOptionCard(
                         title: preset.title,
                         subtitle: preset.presetSubtitle,
                         isSelected: widget.selectedIndex == index,
@@ -199,12 +199,12 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
                     );
                   },
                 ),
-                _ProfileOptionCard(
+                _PresetOptionCard(
                   title: 'Custom',
                   subtitle: 'Set your own WPM & duration',
                   isSelected: _isCustomSelected,
                   onTap: () =>
-                      _handleOptionTap(ProfileSetupStep.customOptionIndex),
+                      _handleOptionTap(PresetSetupStep.customOptionIndex),
                 ),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 220),
@@ -295,7 +295,7 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
             ),
             const SizedBox(height: 6),
             _LabeledField(
-              label: 'Profile Title',
+              label: 'Preset Title',
               child: TextFormField(
                 controller: widget.titleController,
                 textCapitalization: TextCapitalization.words,
@@ -307,7 +307,7 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Please enter a profile title.';
+                    return 'Please enter a preset title.';
                   }
                   return null;
                 },
@@ -426,21 +426,21 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
   }
 }
 
-class ProfileSetupScreen extends StatefulWidget {
+class PresetSetupScreen extends StatefulWidget {
   final String speakerName;
-  final ValueChanged<TargetProfile>? onContinue;
+  final ValueChanged<TargetPreset>? onContinue;
 
-  const ProfileSetupScreen({
+  const PresetSetupScreen({
     super.key,
     required this.speakerName,
     this.onContinue,
   });
 
   @override
-  State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
+  State<PresetSetupScreen> createState() => _PresetSetupScreenState();
 }
 
-class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+class _PresetSetupScreenState extends State<PresetSetupScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _minWpmController = TextEditingController();
@@ -461,10 +461,10 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   void _handleContinue() {
-    late final TargetProfile profile;
-    if (_selectedIndex == ProfileSetupStep.customOptionIndex) {
+    late final TargetPreset preset;
+    if (_selectedIndex == PresetSetupStep.customOptionIndex) {
       if (!(_formKey.currentState?.validate() ?? false)) return;
-      profile = TargetProfile(
+      preset = TargetPreset(
         title: _titleController.text.trim(),
         minWpm: int.parse(_minWpmController.text.trim()),
         maxWpm: int.parse(_maxWpmController.text.trim()),
@@ -472,12 +472,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         durationMinutes: int.parse(_durationController.text.trim()),
       );
     } else {
-      profile = TargetProfile.presets[_selectedIndex];
+      preset = TargetPreset.presets[_selectedIndex];
     }
 
     FocusScope.of(context).unfocus();
     if (widget.onContinue != null) {
-      widget.onContinue!(profile);
+      widget.onContinue!(preset);
       return;
     }
 
@@ -485,7 +485,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       buildOnboardingRoute(
         OnboardingReadyScreen(
           speakerName: widget.speakerName,
-          profile: profile,
+          preset: preset,
         ),
       ),
     );
@@ -503,7 +503,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           children: [
             const OnboardingBackButton(),
             Expanded(
-              child: ProfileSetupStep(
+              child: PresetSetupStep(
                 speakerName: widget.speakerName,
                 selectedIndex: _selectedIndex,
                 onSelectOption: (index) =>
@@ -532,14 +532,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 }
 
-class _ProfileOptionCard extends StatelessWidget {
+class _PresetOptionCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool isSelected;
   final Widget? spectrumBar;
   final VoidCallback onTap;
 
-  const _ProfileOptionCard({
+  const _PresetOptionCard({
     required this.title,
     required this.subtitle,
     required this.isSelected,
