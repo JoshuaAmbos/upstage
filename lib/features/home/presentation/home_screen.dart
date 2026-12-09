@@ -23,10 +23,13 @@ class HomeScreen extends StatelessWidget {
   static const Key switchProfileButtonKey = Key('home_switch_profile_button');
   static const Key startPracticeButtonKey = Key('home_start_practice_button');
   static const Key viewAllRunsButtonKey = Key('home_view_all_runs_button');
+  static const Key avgWpmCardKey = Key('home_avg_wpm_card');
+  static const Key paceConsistencyCardKey = Key('home_pace_consistency_card');
 
   final String speakerName;
   final TargetProfile activeProfile;
   final VoidCallback? onStartPractice;
+  final VoidCallback? onOpenProfilesTab;
 
   const HomeScreen({
     super.key,
@@ -39,6 +42,7 @@ class HomeScreen extends StatelessWidget {
       durationMinutes: 10,
     ),
     this.onStartPractice,
+    this.onOpenProfilesTab,
   });
 
   @override
@@ -48,6 +52,7 @@ class HomeScreen extends StatelessWidget {
         fallbackSpeakerName: speakerName,
         fallbackProfile: activeProfile,
         onStartPractice: onStartPractice,
+        onOpenProfilesTab: onOpenProfilesTab,
       ),
     );
   }
@@ -57,11 +62,13 @@ class _HomeScreenBody extends ConsumerWidget {
   final String fallbackSpeakerName;
   final TargetProfile fallbackProfile;
   final VoidCallback? onStartPractice;
+  final VoidCallback? onOpenProfilesTab;
 
   const _HomeScreenBody({
     required this.fallbackSpeakerName,
     required this.fallbackProfile,
     required this.onStartPractice,
+    this.onOpenProfilesTab,
   });
 
   Color _speedAccentColor(double wpm, SpeechProfile profile) {
@@ -291,9 +298,10 @@ class _HomeScreenBody extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: _buildProfileStatsSection(
+                    context: context,
                     colors: colors,
                     activeProfile: activeProfile,
-                    hasSessions: hasSessions,
+                    sessions: sessions,
                     meanWpm: meanWpm,
                     meanConsistency: meanConsistency,
                   ),
@@ -542,12 +550,14 @@ class _HomeScreenBody extends ConsumerWidget {
   }
 
   Widget _buildProfileStatsSection({
+    required BuildContext context,
     required UpstageColors colors,
     required SpeechProfile activeProfile,
-    required bool hasSessions,
+    required List<RehearsalSession> sessions,
     required double meanWpm,
     required double meanConsistency,
   }) {
+    final bool hasSessions = sessions.isNotEmpty;
     final bool hasSpokenData = hasSessions && meanWpm > 0;
     final Color wpmColor = hasSpokenData
         ? _speedAccentColor(meanWpm, activeProfile)
@@ -560,9 +570,18 @@ class _HomeScreenBody extends ConsumerWidget {
                 ? AppColors.paceSlowBlue
                 : AppColors.paceRushRed));
 
+    void handleOpenTargets() {
+      HapticFeedback.selectionClick();
+      if (onOpenProfilesTab != null) {
+        onOpenProfilesTab!();
+      } else {
+        showProfileEditorSheet(context, initialProfile: activeProfile);
+      }
+    }
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
         color: colors.surfaceLevel1,
         borderRadius: BorderRadius.circular(18),
@@ -572,23 +591,44 @@ class _HomeScreenBody extends ConsumerWidget {
           children: [
             Expanded(
               child: _ProfileStatColumn(
+                cardKey: HomeScreen.avgWpmCardKey,
                 label: 'Avg. Words-per-minute',
                 value: hasSpokenData ? '${meanWpm.round()} WPM' : '-- WPM',
                 valueColor: wpmColor,
+                onTap: () {
+                  if (hasSessions) {
+                    _openAllRunsSheet(context, activeProfile);
+                  } else {
+                    handleOpenTargets();
+                  }
+                },
               ),
             ),
             Container(
               width: 1,
-              margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               color: colors.surfaceLevel2,
             ),
             Expanded(
               child: _ProfileStatColumn(
+                cardKey: HomeScreen.paceConsistencyCardKey,
                 label: 'Pace Consistency %',
                 value: hasSpokenData
                     ? '${meanConsistency.round()} %'
                     : '-- %',
                 valueColor: consistencyColor,
+                onTap: () {
+                  if (hasSessions) {
+                    HapticFeedback.selectionClick();
+                    showSessionDetailSheet(
+                      context: context,
+                      session: sessions.first,
+                      profile: activeProfile,
+                    );
+                  } else {
+                    handleOpenTargets();
+                  }
+                },
               ),
             ),
           ],
@@ -873,52 +913,81 @@ class _HomeScreenBody extends ConsumerWidget {
 }
 
 class _ProfileStatColumn extends StatelessWidget {
+  final Key? cardKey;
   final String label;
   final String value;
   final Color valueColor;
+  final VoidCallback? onTap;
 
   const _ProfileStatColumn({
+    this.cardKey,
     required this.label,
     required this.value,
     required this.valueColor,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: colors.textMuted,
-            ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: cardKey,
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (onTap != null) ...[
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.4,
+                    color: valueColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.4,
-              color: valueColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-      ],
+      ),
     );
   }
 }

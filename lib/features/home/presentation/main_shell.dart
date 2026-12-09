@@ -68,9 +68,14 @@ class _MainShellState extends State<MainShell> {
         speakerName: widget.speakerName,
         activeProfile: widget.activeProfile,
         onStartPractice: widget.onStartPractice,
+        onOpenProfilesTab: () => _selectTab(1),
       ),
       const ProfilesScreen(),
-      MeScreen(fallbackSpeakerName: widget.speakerName),
+      MeScreen(
+        fallbackSpeakerName: widget.speakerName,
+        onTapSavedProfiles: () => _selectTab(1),
+        onTapCompletedRuns: () => _selectTab(0),
+      ),
     ];
 
     return EnsureProviderScope(

@@ -19,26 +19,42 @@ class MeScreen extends StatelessWidget {
   static const Key signInPlaceholderButtonKey =
       Key('me_sign_in_placeholder_button');
   static const Key editNameTileKey = Key('me_edit_name_tile');
+  static const Key savedProfilesCardKey = Key('me_saved_profiles_card');
+  static const Key completedRunsCardKey = Key('me_completed_runs_card');
 
   final String fallbackSpeakerName;
+  final VoidCallback? onTapSavedProfiles;
+  final VoidCallback? onTapCompletedRuns;
 
   const MeScreen({
     super.key,
     this.fallbackSpeakerName = 'Speaker',
+    this.onTapSavedProfiles,
+    this.onTapCompletedRuns,
   });
 
   @override
   Widget build(BuildContext context) {
     return EnsureProviderScope(
-      child: _MeScreenBody(fallbackSpeakerName: fallbackSpeakerName),
+      child: _MeScreenBody(
+        fallbackSpeakerName: fallbackSpeakerName,
+        onTapSavedProfiles: onTapSavedProfiles,
+        onTapCompletedRuns: onTapCompletedRuns,
+      ),
     );
   }
 }
 
 class _MeScreenBody extends ConsumerWidget {
   final String fallbackSpeakerName;
+  final VoidCallback? onTapSavedProfiles;
+  final VoidCallback? onTapCompletedRuns;
 
-  const _MeScreenBody({required this.fallbackSpeakerName});
+  const _MeScreenBody({
+    required this.fallbackSpeakerName,
+    this.onTapSavedProfiles,
+    this.onTapCompletedRuns,
+  });
 
   Future<void> _showEditNameDialog(
     BuildContext context,
@@ -579,28 +595,42 @@ class _MeScreenBody extends ConsumerWidget {
             color: colors.surfaceLevel0,
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: IntrinsicHeight(
               child: Row(
                 children: [
                   Expanded(
                     child: _SummaryStat(
+                      statKey: MeScreen.savedProfilesCardKey,
                       label: 'Saved Profiles',
                       value: '$totalProfiles',
+                      onTap: onTapSavedProfiles == null
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              onTapSavedProfiles!();
+                            },
                     ),
                   ),
                   Container(
                     width: 1,
                     margin: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 4,
+                      horizontal: 6,
+                      vertical: 8,
                     ),
                     color: colors.surfaceLevel2,
                   ),
                   Expanded(
                     child: _SummaryStat(
+                      statKey: MeScreen.completedRunsCardKey,
                       label: 'Completed Runs',
                       value: '$totalSessions',
+                      onTap: onTapCompletedRuns == null
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              onTapCompletedRuns!();
+                            },
                     ),
                   ),
                 ],
@@ -699,41 +729,72 @@ class _EditNameDialogState extends State<_EditNameDialog> {
 }
 
 class _SummaryStat extends StatelessWidget {
+  final Key? statKey;
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   const _SummaryStat({
+    this.statKey,
     required this.label,
     required this.value,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: colors.textMuted,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: statKey,
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ),
+                  if (onTap != null) ...[
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: -0.4,
+                  color: colors.textHeading,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            letterSpacing: -0.4,
-            color: colors.textHeading,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

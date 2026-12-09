@@ -416,7 +416,10 @@ class _ProfileSetupStepState extends State<ProfileSetupStep> {
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
       cursorColor: colors.brandPrimary,
-      decoration: InputDecoration(hintText: hint),
+      decoration: InputDecoration(
+        hintText: hint,
+        errorMaxLines: 2,
+      ),
       validator: validator,
       onFieldSubmitted: onSubmitted,
     );

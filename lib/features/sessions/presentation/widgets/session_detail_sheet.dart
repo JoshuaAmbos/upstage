@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/app_preferences_provider.dart';
 import '../../../../core/theme/hud_colors.dart';
@@ -27,6 +29,13 @@ Future<void> showSessionDetailSheet({
 }
 
 class SessionDetailSheet extends ConsumerStatefulWidget {
+  static const Key reflectionNotesFieldKey =
+      Key('session_detail_reflection_notes_field');
+  static const Key reflectionEditChipKey =
+      Key('session_detail_reflection_edit_chip');
+  static const Key copyTranscriptButtonKey =
+      Key('session_detail_copy_transcript_button');
+
   final RehearsalSession session;
   final SpeechProfile profile;
 
@@ -42,7 +51,11 @@ class SessionDetailSheet extends ConsumerStatefulWidget {
 
 class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
   late final TextEditingController _notesController;
+  final FocusNode _notesFocusNode = FocusNode();
   bool _isSaving = false;
+  bool _isNotesFocused = false;
+  bool _copiedTranscript = false;
+  Timer? _copiedResetTimer;
   late String _savedNotes;
 
   @override
@@ -50,12 +63,41 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
     super.initState();
     _savedNotes = widget.session.reflectionNotes ?? '';
     _notesController = TextEditingController(text: _savedNotes);
+    _notesFocusNode.addListener(_onNotesFocusChanged);
+  }
+
+  void _onNotesFocusChanged() {
+    if (!mounted) return;
+    setState(() => _isNotesFocused = _notesFocusNode.hasFocus);
   }
 
   @override
   void dispose() {
+    _copiedResetTimer?.cancel();
+    _notesFocusNode.removeListener(_onNotesFocusChanged);
+    _notesFocusNode.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  Future<void> _copyTranscript(String transcript) async {
+    await Clipboard.setData(ClipboardData(text: transcript));
+    HapticFeedback.selectionClick();
+    _copiedResetTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _copiedTranscript = true);
+    _copiedResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copiedTranscript = false);
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Transcript copied to clipboard.'),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _saveNotes() async {
@@ -266,37 +308,106 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                 ),
               ),
               const SizedBox(height: 20),
-              Text(
-                'REFLECTION NOTES',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.9,
-                  color: colors.textMuted,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'REFLECTION NOTES',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.9,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: _isNotesFocused
+                        ? colors.brandPrimary.withValues(alpha: 0.14)
+                        : colors.surfaceLevel2,
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      key: SessionDetailSheet.reflectionEditChipKey,
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _notesFocusNode.requestFocus();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: _isNotesFocused
+                                ? colors.brandPrimary.withValues(alpha: 0.5)
+                                : colors.inputBorder,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.edit_rounded,
+                              size: 12.5,
+                              color: _isNotesFocused
+                                  ? colors.brandPrimary
+                                  : colors.textSecondary,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              _isNotesFocused
+                                  ? 'Editing'
+                                  : (_notesController.text.trim().isEmpty
+                                      ? 'Tap to add'
+                                      : 'Tap to edit'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _isNotesFocused
+                                    ? colors.brandPrimary
+                                    : colors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               TextFormField(
+                key: SessionDetailSheet.reflectionNotesFieldKey,
                 controller: _notesController,
+                focusNode: _notesFocusNode,
                 maxLines: 4,
                 minLines: 3,
                 textCapitalization: TextCapitalization.sentences,
                 style: TextStyle(fontSize: 14, color: colors.textPrimary),
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'Add optional notes about this rehearsal...',
+                  hintText: 'Tap here to add notes about this rehearsal...',
                   hintStyle: TextStyle(
                     color: colors.textMuted.withValues(alpha: 0.75),
                   ),
                   filled: true,
-                  fillColor: colors.surfaceLevel2,
+                  fillColor: colors.surfaceLevel0,
+                  contentPadding: const EdgeInsets.all(14),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide(color: colors.inputBorder),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(color: colors.inputBorder),
+                    borderSide: BorderSide(
+                      color: colors.brandPrimary.withValues(alpha: 0.35),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -356,19 +467,63 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: colors.surfaceLevel2,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: colors.inputBorder),
                   ),
-                  child: SelectableText(
-                    transcript,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.5,
-                      color: colors.textPrimary,
-                    ),
+                  child: Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 48, 14),
+                        child: SelectableText(
+                          transcript,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.5,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Tooltip(
+                          message:
+                              _copiedTranscript ? 'Copied' : 'Copy transcript',
+                          child: Material(
+                            color: colors.surfaceLevel1.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              key: SessionDetailSheet.copyTranscriptButtonKey,
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => _copyTranscript(transcript),
+                              child: Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: _copiedTranscript
+                                        ? colors.paceTarget
+                                            .withValues(alpha: 0.55)
+                                        : colors.inputBorder,
+                                  ),
+                                ),
+                                child: Icon(
+                                  _copiedTranscript
+                                      ? Icons.check_rounded
+                                      : Icons.copy_rounded,
+                                  size: 16,
+                                  color: _copiedTranscript
+                                      ? colors.paceTarget
+                                      : colors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

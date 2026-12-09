@@ -275,6 +275,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
               ),
               const SizedBox(height: 14),
               _buildCalibrationCard(
+                context: context,
                 colors: colors,
                 activeProfile: activeProfile,
               ),
@@ -463,12 +464,13 @@ class _ProfilesScreenBody extends ConsumerWidget {
   }
 
   Widget _buildCalibrationCard({
+    required BuildContext context,
     required UpstageColors colors,
     required SpeechProfile activeProfile,
   }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
         color: colors.surfaceLevel1,
         borderRadius: BorderRadius.circular(18),
@@ -481,11 +483,12 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 topLabel: 'Target Cadence',
                 value: activeProfile.wpmRangeLabel,
                 bottomLabel: 'Target Zone',
+                onTap: () => _openEditSheet(context, activeProfile),
               ),
             ),
             Container(
               width: 1,
-              margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               color: colors.surfaceLevel2,
             ),
             Expanded(
@@ -493,6 +496,7 @@ class _ProfilesScreenBody extends ConsumerWidget {
                 topLabel: 'Duration & Rush Limit',
                 value: activeProfile.shortDurationLabel,
                 bottomLabel: 'Rush > ${activeProfile.rushThreshold} WPM',
+                onTap: () => _openEditSheet(context, activeProfile),
               ),
             ),
           ],
@@ -557,62 +561,88 @@ class _CalibrationColumn extends StatelessWidget {
   final String topLabel;
   final String value;
   final String bottomLabel;
+  final VoidCallback? onTap;
 
   const _CalibrationColumn({
     required this.topLabel,
     required this.value,
     required this.bottomLabel,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            topLabel,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: colors.textMuted,
-            ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        topLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (onTap != null) ...[
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: colors.textMuted,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.4,
+                    color: colors.textHeading,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  bottomLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.4,
-              color: colors.textHeading,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            bottomLabel,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: colors.textMuted,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

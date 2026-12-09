@@ -100,6 +100,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
 
   late bool _hasTargetDuration;
   late bool _setAsActive;
+  bool _hasAttemptedSave = false;
   bool _isSaving = false;
 
   @override
@@ -232,8 +233,42 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     return null;
   }
 
+  String? _validateMinWpm(String? value) {
+    return _validatePositiveInt(value, maxAllowed: 300);
+  }
+
+  String? _validateMaxWpm(String? value) {
+    final base = _validatePositiveInt(value, maxAllowed: 350);
+    if (base != null) return base;
+    final max = int.parse(value!.trim());
+    final min = int.tryParse(_minWpmController.text.trim());
+    if (min != null && max <= min) {
+      return 'Must be > Min';
+    }
+    return null;
+  }
+
+  String? _validateRushWpm(String? value) {
+    final base = _validatePositiveInt(value, maxAllowed: 400);
+    if (base != null) return base;
+    final rush = int.parse(value!.trim());
+    final max = int.tryParse(_maxWpmController.text.trim());
+    if (max != null && rush <= max) {
+      return 'Must be > Max';
+    }
+    return null;
+  }
+
+  String? _validateDuration(String? value) {
+    if (!_hasTargetDuration) return null;
+    return _validatePositiveInt(value, maxAllowed: 240);
+  }
+
   Future<void> _handleSave() async {
     if (_isSaving) return;
+    if (!_hasAttemptedSave) {
+      setState(() => _hasAttemptedSave = true);
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() => _isSaving = true);
@@ -311,6 +346,9 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
             padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
             child: Form(
               key: _formKey,
+              autovalidateMode: _hasAttemptedSave
+                  ? AutovalidateMode.onUserInteraction
+                  : AutovalidateMode.disabled,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,154 +473,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceLevel2,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '3-ZONE PACING PREVIEW',
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.8,
-                                  color: colors.textMuted,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                '$_previewMinWpm–$_previewMaxWpm WPM • Rush >$_previewRushWpm',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.paceTarget,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        PacingSpectrumBar(
-                          minWpm: _previewMinWpm,
-                          maxWpm: _previewMaxWpm,
-                          rushThreshold: _previewRushWpm,
-                        ),
-                        const SizedBox(height: 10),
-                        _CadenceSliderRow(
-                          label: 'Min WPM',
-                          value: _previewMinWpm.toDouble(),
-                          min: 80,
-                          max: 200,
-                          accentColor: colors.paceSlow,
-                          onChanged: (v) => _setMinWpm(v.round()),
-                        ),
-                        _CadenceSliderRow(
-                          label: 'Max WPM',
-                          value: _previewMaxWpm.toDouble(),
-                          min: 90,
-                          max: 220,
-                          accentColor: colors.paceTarget,
-                          onChanged: (v) => _setMaxWpm(v.round()),
-                        ),
-                        _CadenceSliderRow(
-                          label: 'Rush Limit',
-                          value: _previewRushWpm.toDouble(),
-                          min: 110,
-                          max: 250,
-                          accentColor: colors.paceRush,
-                          onChanged: (v) => _setRushWpm(v.round()),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _EditorLabeledField(
-                          label: 'Min WPM',
-                          child: _buildNumberField(
-                            fieldKey: ProfileEditorSheet.minWpmFieldKey,
-                            controller: _minWpmController,
-                            colors: colors,
-                            hint: '130',
-                            validator: (value) => _validatePositiveInt(
-                              value,
-                              maxAllowed: 300,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _EditorLabeledField(
-                          label: 'Max WPM',
-                          child: _buildNumberField(
-                            fieldKey: ProfileEditorSheet.maxWpmFieldKey,
-                            controller: _maxWpmController,
-                            colors: colors,
-                            hint: '155',
-                            validator: (value) {
-                              final base = _validatePositiveInt(
-                                value,
-                                maxAllowed: 350,
-                              );
-                              if (base != null) return base;
-                              final max = int.parse(value!.trim());
-                              final min =
-                                  int.tryParse(_minWpmController.text.trim());
-                              if (min != null && max <= min) {
-                                return 'Must be > Min';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _EditorLabeledField(
-                          label: 'Rush Limit',
-                          child: _buildNumberField(
-                            fieldKey: ProfileEditorSheet.rushFieldKey,
-                            controller: _rushController,
-                            colors: colors,
-                            hint: '170',
-                            validator: (value) {
-                              final base = _validatePositiveInt(
-                                value,
-                                maxAllowed: 400,
-                              );
-                              if (base != null) return base;
-                              final rush = int.parse(value!.trim());
-                              final max =
-                                  int.tryParse(_maxWpmController.text.trim());
-                              if (max != null && rush <= max) {
-                                return 'Must be > Max';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  _buildThreeZonePacingCard(colors),
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -674,24 +565,29 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                               ),
                               const SizedBox(width: 8),
                               SizedBox(
-                                width: 68,
+                                width: 72,
                                 child: _buildNumberField(
                                   fieldKey: ProfileEditorSheet.durationFieldKey,
                                   controller: _durationController,
                                   colors: colors,
                                   hint: '10',
                                   action: TextInputAction.done,
+                                  suppressInlineErrorText: true,
                                   onSubmitted: (_) => _handleSave(),
-                                  validator: (value) => _hasTargetDuration
-                                      ? _validatePositiveInt(
-                                          value,
-                                          maxAllowed: 240,
-                                        )
-                                      : null,
+                                  validator: _validateDuration,
                                 ),
                               ),
                             ],
                           ),
+                          if (_hasAttemptedSave &&
+                              _validateDuration(_durationController.text) !=
+                                  null) ...[
+                            const SizedBox(height: 6),
+                            _ValidationMessageRow(
+                              message:
+                                  _validateDuration(_durationController.text)!,
+                            ),
+                          ],
                         ],
                       ],
                     ),
@@ -760,6 +656,145 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     );
   }
 
+  Widget _buildThreeZonePacingCard(UpstageColors colors) {
+    final String? minError =
+        _hasAttemptedSave ? _validateMinWpm(_minWpmController.text) : null;
+    final String? maxError =
+        _hasAttemptedSave ? _validateMaxWpm(_maxWpmController.text) : null;
+    final String? rushError =
+        _hasAttemptedSave ? _validateRushWpm(_rushController.text) : null;
+    final bool hasZoneErrors =
+        minError != null || maxError != null || rushError != null;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel2,
+        borderRadius: BorderRadius.circular(14),
+        border: hasZoneErrors
+            ? Border.all(color: colors.paceRush.withValues(alpha: 0.65))
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '3-ZONE PACING',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: colors.textMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  hasZoneErrors
+                      ? 'Fix pace bounds'
+                      : '$_previewMinWpm–$_previewMaxWpm WPM • Rush >$_previewRushWpm',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: hasZoneErrors ? colors.paceRush : colors.paceTarget,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          PacingSpectrumBar(
+            minWpm: _previewMinWpm,
+            maxWpm: _previewMaxWpm,
+            rushThreshold: _previewRushWpm,
+            height: 8,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              _ZoneLegendChip(
+                color: colors.paceSlow,
+                label: 'Slow <$_previewMinWpm',
+              ),
+              _ZoneLegendChip(
+                color: colors.paceTarget,
+                label: 'Target $_previewMinWpm–$_previewMaxWpm',
+              ),
+              _ZoneLegendChip(
+                color: colors.paceRush,
+                label: 'Rush >$_previewRushWpm',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _PacingZoneControlRow(
+            label: 'Min WPM',
+            sliderValue: _previewMinWpm.toDouble(),
+            min: 80,
+            max: 200,
+            accentColor: colors.paceSlow,
+            onSliderChanged: (v) => _setMinWpm(v.round()),
+            field: _buildNumberField(
+              fieldKey: ProfileEditorSheet.minWpmFieldKey,
+              controller: _minWpmController,
+              colors: colors,
+              hint: '130',
+              suppressInlineErrorText: true,
+              validator: _validateMinWpm,
+            ),
+            errorText: minError,
+          ),
+          const SizedBox(height: 8),
+          _PacingZoneControlRow(
+            label: 'Max WPM',
+            sliderValue: _previewMaxWpm.toDouble(),
+            min: 90,
+            max: 220,
+            accentColor: colors.paceTarget,
+            onSliderChanged: (v) => _setMaxWpm(v.round()),
+            field: _buildNumberField(
+              fieldKey: ProfileEditorSheet.maxWpmFieldKey,
+              controller: _maxWpmController,
+              colors: colors,
+              hint: '155',
+              suppressInlineErrorText: true,
+              validator: _validateMaxWpm,
+            ),
+            errorText: maxError,
+          ),
+          const SizedBox(height: 8),
+          _PacingZoneControlRow(
+            label: 'Rush Limit',
+            sliderValue: _previewRushWpm.toDouble(),
+            min: 110,
+            max: 250,
+            accentColor: colors.paceRush,
+            onSliderChanged: (v) => _setRushWpm(v.round()),
+            field: _buildNumberField(
+              fieldKey: ProfileEditorSheet.rushFieldKey,
+              controller: _rushController,
+              colors: colors,
+              hint: '170',
+              suppressInlineErrorText: true,
+              validator: _validateRushWpm,
+            ),
+            errorText: rushError,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildNumberField({
     required Key fieldKey,
     required TextEditingController controller,
@@ -768,91 +803,227 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
     required FormFieldValidator<String> validator,
     TextInputAction action = TextInputAction.next,
     ValueChanged<String>? onSubmitted,
+    bool suppressInlineErrorText = false,
   }) {
-    return TextFormField(
-      key: fieldKey,
-      controller: controller,
-      keyboardType: TextInputType.number,
-      textInputAction: action,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      style: TextStyle(
-        fontSize: 15,
-        color: colors.textPrimary,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-      cursorColor: colors.brandPrimary,
-      decoration: InputDecoration(
-        fillColor: colors.surfaceLevel1,
-        hintText: hint,
-      ),
-      validator: validator,
-      onFieldSubmitted: onSubmitted,
+    if (!suppressInlineErrorText) {
+      return TextFormField(
+        key: fieldKey,
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textInputAction: action,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        style: TextStyle(
+          fontSize: 15,
+          color: colors.textPrimary,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+        cursorColor: colors.brandPrimary,
+        decoration: InputDecoration(
+          fillColor: colors.surfaceLevel1,
+          hintText: hint,
+          errorMaxLines: 2,
+        ),
+        validator: validator,
+        onFieldSubmitted: onSubmitted,
+      );
+    }
+
+    return FormField<String>(
+      initialValue: controller.text,
+      validator: (_) => validator(controller.text),
+      builder: (fieldState) {
+        final bool hasError =
+            _hasAttemptedSave && validator(controller.text) != null;
+        final OutlineInputBorder normalBorder = OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: hasError ? colors.paceRush : colors.inputBorder,
+          ),
+        );
+        final OutlineInputBorder activeBorder = OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: hasError ? colors.paceRush : colors.brandPrimary,
+            width: 1.5,
+          ),
+        );
+
+        return TextField(
+          key: fieldKey,
+          controller: controller,
+          keyboardType: TextInputType.number,
+          textInputAction: action,
+          textAlign: TextAlign.center,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: colors.textPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+          cursorColor: colors.brandPrimary,
+          decoration: InputDecoration(
+            fillColor: colors.surfaceLevel1,
+            hintText: hint,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            border: normalBorder,
+            enabledBorder: normalBorder,
+            focusedBorder: activeBorder,
+          ),
+          onChanged: (value) => fieldState.didChange(value),
+          onSubmitted: onSubmitted,
+        );
+      },
     );
   }
 }
 
-class _CadenceSliderRow extends StatelessWidget {
+class _ZoneLegendChip extends StatelessWidget {
+  final Color color;
   final String label;
-  final double value;
+
+  const _ZoneLegendChip({
+    required this.color,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: colors.textMuted,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PacingZoneControlRow extends StatelessWidget {
+  final String label;
+  final double sliderValue;
   final double min;
   final double max;
   final Color accentColor;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onSliderChanged;
+  final Widget field;
+  final String? errorText;
 
-  const _CadenceSliderRow({
+  const _PacingZoneControlRow({
     required this.label,
-    required this.value,
+    required this.sliderValue,
     required this.min,
     required this.max,
     required this.accentColor,
-    required this.onChanged,
+    required this.onSliderChanged,
+    required this.field,
+    this.errorText,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: accentColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 7),
+            SizedBox(
+              width: 68,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+            Expanded(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor: accentColor,
+                  inactiveTrackColor: colors.surfaceLevel1,
+                  thumbColor: accentColor,
+                  overlayColor: accentColor.withValues(alpha: 0.14),
+                  trackHeight: 4,
+                ),
+                child: Slider(
+                  value: sliderValue.clamp(min, max),
+                  min: min,
+                  max: max,
+                  divisions: (max - min).round(),
+                  onChanged: onSliderChanged,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 72,
+              child: field,
+            ),
+          ],
+        ),
+        if (errorText != null) ...[
+          const SizedBox(height: 4),
+          _ValidationMessageRow(message: errorText!),
+        ],
+      ],
+    );
+  }
+}
+
+class _ValidationMessageRow extends StatelessWidget {
+  final String message;
+
+  const _ValidationMessageRow({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
     return Row(
       children: [
-        SizedBox(
-          width: 70,
+        Icon(
+          Icons.error_outline_rounded,
+          size: 14,
+          color: colors.paceRush,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
           child: Text(
-            label,
+            message,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: colors.textSecondary,
-            ),
-          ),
-        ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: accentColor,
-              inactiveTrackColor: colors.surfaceLevel1,
-              thumbColor: accentColor,
-              overlayColor: accentColor.withValues(alpha: 0.14),
-              trackHeight: 4,
-            ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: (max - min).round(),
-              onChanged: onChanged,
-            ),
-          ),
-        ),
-        SizedBox(
-          width: 34,
-          child: Text(
-            '${value.round()}',
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: colors.textHeading,
-              fontFeatures: const [FontFeature.tabularFigures()],
+              color: colors.paceRush,
             ),
           ),
         ),
