@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,8 +9,10 @@ import '../../features/sessions/domain/rehearsal_session.dart';
 import '../../features/sessions/domain/telemetry_point.dart';
 import '../../features/sessions/presentation/providers/session_providers.dart';
 import '../database/tables.dart';
+import '../models/user_avatar.dart';
 import '../providers/app_preferences_provider.dart';
 import 'auth_provider_bridge.dart';
+import 'avatar_storage_service.dart';
 
 final syncServiceProvider = Provider<SyncService>((ref) {
   return SyncService(ref);
@@ -31,6 +34,8 @@ class IsSyncingNotifier extends Notifier<bool> {
 /// Local-first synchronization service between SQLite (`DbHelper`) and
 /// Supabase Postgres.
 class SyncService {
+  static const String avatarStorageBucket = 'user-avatars';
+
   final Ref _ref;
   Future<bool>? _inFlightSync;
   String? lastError;
@@ -84,6 +89,7 @@ class SyncService {
       _ref.invalidate(themeModeProvider);
       _ref.invalidate(darkStageHudModeProvider);
       _ref.invalidate(speakerNameProvider);
+      _ref.invalidate(userAvatarProvider);
       return true;
     } catch (e, st) {
       lastError = e.toString();
@@ -276,6 +282,8 @@ class SyncService {
   Future<void> _pushPreferences(SupabaseClient client, String userId) async {
     if (!await PrefsSyncStore.isPending()) return;
 
+    await _uploadPendingCustomAvatar(client, userId);
+
     final snapshot = await PrefsSyncStore.snapshot();
     await client.from('user_preferences').upsert({
       'user_id': userId,
@@ -283,6 +291,34 @@ class SyncService {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
     await PrefsSyncStore.setPending(false);
+  }
+
+  Future<void> _uploadPendingCustomAvatar(
+    SupabaseClient client,
+    String userId,
+  ) async {
+    final avatar = _ref.read(userAvatarProvider);
+    if (!avatar.needsRemoteUpload) return;
+
+    final storage = _ref.read(avatarStorageServiceProvider);
+    final bytes = await storage.readLocalBytes(avatar.localFilePath);
+    if (bytes == null) return;
+
+    final remotePath =
+        '$userId/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    await client.storage.from(avatarStorageBucket).uploadBinary(
+          remotePath,
+          bytes,
+          fileOptions: const FileOptions(
+            contentType: 'image/jpeg',
+            upsert: true,
+          ),
+        );
+
+    await _ref.read(userAvatarProvider.notifier).markRemoteSynced(
+          localFilePath: avatar.localFilePath!,
+          remoteStoragePath: remotePath,
+        );
   }
 
   Future<void> _pullPreferences(SupabaseClient client, String userId) async {
@@ -296,14 +332,65 @@ class SyncService {
     if (row == null) return;
 
     final activeProfileId = row['active_profile_id'] as String?;
+    final remoteAvatar = await _resolveRemoteAvatar(
+      client,
+      row['avatar_ref'] as String?,
+    );
+
     await PrefsSyncStore.applyRemote(
       speakerName: row['speaker_name'] as String?,
       themeMode: row['theme_mode'] as String?,
       darkStageHudMode: row['dark_stage_hud_mode'] as bool?,
       activeProfileId: activeProfileId,
+      avatar: remoteAvatar,
     );
     if (activeProfileId != null && activeProfileId.isNotEmpty) {
       await _ref.read(dbHelperProvider).setActiveProfile(activeProfileId);
     }
+  }
+
+  Future<UserAvatar?> _resolveRemoteAvatar(
+    SupabaseClient client,
+    String? rawAvatarRef,
+  ) async {
+    if (rawAvatarRef == null) return null;
+    final parsed = UserAvatar.fromSyncString(rawAvatarRef);
+    final current = _ref.read(userAvatarProvider);
+    final storage = _ref.read(avatarStorageServiceProvider);
+
+    if (parsed.isCustom && parsed.remoteStoragePath != null) {
+      final remotePath = parsed.remoteStoragePath!;
+      final alreadyCachedLocally = current.isCustom &&
+          current.remoteStoragePath == remotePath &&
+          current.localFilePath != null &&
+          File(current.localFilePath!).existsSync();
+      if (alreadyCachedLocally) {
+        return current;
+      }
+
+      try {
+        final bytes = await client.storage
+            .from(avatarStorageBucket)
+            .download(remotePath);
+        final savedPath = await storage.saveAvatarBytes(
+          bytes,
+          previousLocalPath: current.localFilePath,
+        );
+        return UserAvatar.custom(
+          localFilePath: savedPath,
+          remoteStoragePath: remotePath,
+        );
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('SyncService avatar download failed: $e');
+        }
+        return null;
+      }
+    }
+
+    if (current.localFilePath != null) {
+      await storage.deleteLocalAvatar(current.localFilePath);
+    }
+    return parsed;
   }
 }

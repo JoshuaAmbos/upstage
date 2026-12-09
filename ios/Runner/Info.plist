@@ -77,5 +77,9 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Upstage uses your photo library so you can choose a custom speaker profile avatar.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Upstage uses your camera so you can take a photo for your speaker profile avatar.</string>
 </dict>
 </plist>

@@ -57,6 +57,7 @@ class AutoSyncService {
     _ref.listen(themeModeProvider, (_, _) => _schedulePrefsSync());
     _ref.listen(darkStageHudModeProvider, (_, _) => _schedulePrefsSync());
     _ref.listen(speakerNameProvider, (_, _) => _schedulePrefsSync());
+    _ref.listen(userAvatarProvider, (_, _) => _schedulePrefsSync());
   }
 
   bool get _isLinkedAndConfigured {

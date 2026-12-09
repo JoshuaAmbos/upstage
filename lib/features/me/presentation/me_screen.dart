@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/models/user_avatar.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/auth_provider.dart';
 import '../../../core/providers/plan_provider.dart';
@@ -9,16 +10,20 @@ import '../../../core/services/sync_service.dart';
 import '../../../core/theme/hud_colors.dart';
 import '../../../core/widgets/paywall_sheet.dart';
 import '../../../core/widgets/pro_badge.dart';
+import '../../../core/widgets/speaker_avatar.dart';
 import '../../../core/widgets/supabase_auth_dialog.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../../profiles/presentation/providers/profile_providers.dart';
 import '../../settings/presentation/settings_screen.dart';
+import 'widgets/avatar_picker_sheet.dart';
 
 class MeScreen extends StatelessWidget {
   static const Key settingsButtonKey = Key('me_settings_button');
   static const Key signInPlaceholderButtonKey =
       Key('me_sign_in_placeholder_button');
   static const Key editNameTileKey = Key('me_edit_name_tile');
+  static const Key editAvatarTileKey = Key('me_edit_avatar_tile');
+  static const Key avatarButtonKey = Key('me_avatar_button');
   static const Key savedProfilesCardKey = Key('me_saved_profiles_card');
   static const Key completedRunsCardKey = Key('me_completed_runs_card');
 
@@ -79,11 +84,23 @@ class _MeScreenBody extends ConsumerWidget {
     }
   }
 
+  Future<void> _openAvatarPicker(
+    BuildContext context,
+    String initial,
+  ) async {
+    HapticFeedback.selectionClick();
+    await showAvatarPickerSheet(
+      context,
+      fallbackInitial: initial,
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final isPro = ref.watch(isProProvider);
     final speakerAsync = ref.watch(speakerNameProvider);
+    final userAvatar = ref.watch(userAvatarProvider);
     final supabaseClient = ref.watch(supabaseClientProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isSyncing = ref.watch(isSyncingProvider);
@@ -161,6 +178,8 @@ class _MeScreenBody extends ConsumerWidget {
               const SizedBox(height: 16),
               _buildIdentityBanner(
                 context: context,
+                colors: colors,
+                userAvatar: userAvatar,
                 speakerName: resolvedName,
                 initial: initial,
                 subtitle: currentUser != null &&
@@ -185,6 +204,8 @@ class _MeScreenBody extends ConsumerWidget {
                 context: context,
                 ref: ref,
                 colors: colors,
+                userAvatar: userAvatar,
+                initial: initial,
                 speakerName: resolvedName,
                 totalProfiles: totalProfiles,
                 totalSessions: totalSessions,
@@ -198,6 +219,8 @@ class _MeScreenBody extends ConsumerWidget {
 
   Widget _buildIdentityBanner({
     required BuildContext context,
+    required UpstageColors colors,
+    required UserAvatar userAvatar,
     required String speakerName,
     required String initial,
     required String subtitle,
@@ -212,15 +235,24 @@ class _MeScreenBody extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: Colors.white.withValues(alpha: 0.2),
-            child: Text(
-              initial,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
+          Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: MeScreen.avatarButtonKey,
+              customBorder: const CircleBorder(),
+              onTap: () => _openAvatarPicker(context, initial),
+              child: SpeakerAvatar(
+                avatar: userAvatar,
+                fallbackInitial: initial,
+                radius: 26,
+                backgroundColor: Colors.white.withValues(alpha: 0.2),
+                foregroundColor: Colors.white,
+                borderColor: Colors.white.withValues(alpha: 0.38),
+                borderWidth: 1.5,
+                showEditBadge: true,
+                badgeBackgroundColor: colors.surfaceLevel1,
+                badgeIconColor: AppColors.brandPrimary,
               ),
             ),
           ),
@@ -552,6 +584,8 @@ class _MeScreenBody extends ConsumerWidget {
     required BuildContext context,
     required WidgetRef ref,
     required UpstageColors colors,
+    required UserAvatar userAvatar,
+    required String initial,
     required String speakerName,
     required int totalProfiles,
     required int totalSessions,
@@ -562,6 +596,57 @@ class _MeScreenBody extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
+          ListTile(
+            key: MeScreen.editAvatarTileKey,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+            leading: userAvatar.isNone
+                ? Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: colors.surfaceLevel2,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.face_rounded,
+                      size: 18,
+                      color: colors.textMuted,
+                    ),
+                  )
+                : SpeakerAvatar(
+                    avatar: userAvatar,
+                    fallbackInitial: initial,
+                    radius: 17,
+                  ),
+            title: Text(
+              'Profile Avatar',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: colors.textHeading,
+              ),
+            ),
+            subtitle: Text(
+              userAvatar.displayLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                color: colors.textMuted,
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: colors.textMuted,
+            ),
+            onTap: () => _openAvatarPicker(context, initial),
+          ),
+          Container(
+            height: 1,
+            color: colors.surfaceLevel0,
+          ),
           ListTile(
             key: MeScreen.editNameTileKey,
             contentPadding:

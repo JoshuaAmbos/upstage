@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/user_avatar.dart';
+import '../services/avatar_storage_service.dart';
 
 class AppPrefsKeys {
   static const String speakerName = 'upstage_speaker_name';
@@ -14,6 +17,10 @@ class AppPrefsKeys {
   static const String showTranscriptInSessions =
       'upstage_show_transcript_in_sessions';
   static const String isPro = 'upstage_is_pro';
+  static const String avatarType = 'upstage_avatar_type';
+  static const String avatarAssetPath = 'upstage_avatar_asset_path';
+  static const String avatarLocalPath = 'upstage_avatar_local_path';
+  static const String avatarRemotePath = 'upstage_avatar_remote_path';
 }
 
 class AppPrefsCache {
@@ -26,6 +33,56 @@ class AppPrefsCache {
   static bool scheduledAutoSync = true;
   static bool showTranscriptInSessions = false;
   static bool isPro = false;
+  static UserAvatar userAvatar = UserAvatar.none;
+
+  static UserAvatar _avatarFromPrefs(SharedPreferences prefs) {
+    final rawType = prefs.getString(AppPrefsKeys.avatarType);
+    if (rawType == UserAvatarType.preset.name) {
+      final asset = prefs.getString(AppPrefsKeys.avatarAssetPath);
+      return asset != null ? UserAvatar.preset(asset) : UserAvatar.none;
+    }
+    if (rawType == UserAvatarType.custom.name) {
+      return UserAvatar.custom(
+        localFilePath: prefs.getString(AppPrefsKeys.avatarLocalPath),
+        remoteStoragePath: prefs.getString(AppPrefsKeys.avatarRemotePath),
+      );
+    }
+    return UserAvatar.none;
+  }
+
+  static Future<void> persistAvatarToPrefs(
+    SharedPreferences prefs,
+    UserAvatar avatar, {
+    required bool markSyncPending,
+  }) async {
+    userAvatar = avatar;
+    await prefs.setString(AppPrefsKeys.avatarType, avatar.type.name);
+    if (avatar.assetPath != null) {
+      await prefs.setString(AppPrefsKeys.avatarAssetPath, avatar.assetPath!);
+    } else {
+      await prefs.remove(AppPrefsKeys.avatarAssetPath);
+    }
+    if (avatar.localFilePath != null) {
+      await prefs.setString(
+        AppPrefsKeys.avatarLocalPath,
+        avatar.localFilePath!,
+      );
+    } else {
+      await prefs.remove(AppPrefsKeys.avatarLocalPath);
+    }
+    if (avatar.remoteStoragePath != null) {
+      await prefs.setString(
+        AppPrefsKeys.avatarRemotePath,
+        avatar.remoteStoragePath!,
+      );
+    } else {
+      await prefs.remove(AppPrefsKeys.avatarRemotePath);
+    }
+    if (markSyncPending) {
+      prefsSyncPending = true;
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
+    }
+  }
 
   static Future<void> preload() async {
     try {
@@ -43,6 +100,7 @@ class AppPrefsCache {
       showTranscriptInSessions =
           prefs.getBool(AppPrefsKeys.showTranscriptInSessions) ?? false;
       isPro = prefs.getBool(AppPrefsKeys.isPro) ?? false;
+      userAvatar = _avatarFromPrefs(prefs);
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
       if (rawTheme != null) {
         themeMode = switch (rawTheme) {
@@ -64,6 +122,7 @@ class AppPrefsCache {
     scheduledAutoSync = true;
     showTranscriptInSessions = false;
     isPro = false;
+    userAvatar = UserAvatar.none;
   }
 }
 
@@ -94,6 +153,7 @@ class PrefsSyncStore {
     String? speakerName = AppPrefsCache.speakerName;
     String? activeProfileId = AppPrefsCache.activeProfileId;
     bool darkStageHud = AppPrefsCache.darkStageHudMode;
+    UserAvatar avatar = AppPrefsCache.userAvatar;
     String themeStr = switch (AppPrefsCache.themeMode) {
       ThemeMode.dark => 'dark',
       ThemeMode.light => 'light',
@@ -106,6 +166,8 @@ class PrefsSyncStore {
       activeProfileId = prefs.getString(AppPrefsKeys.activeProfileId) ?? activeProfileId;
       darkStageHud = prefs.getBool(AppPrefsKeys.darkStageHudMode) ?? darkStageHud;
       themeStr = prefs.getString(AppPrefsKeys.themeMode) ?? themeStr;
+      avatar = AppPrefsCache._avatarFromPrefs(prefs);
+      AppPrefsCache.userAvatar = avatar;
     } catch (_) {}
 
     return {
@@ -113,6 +175,7 @@ class PrefsSyncStore {
       'theme_mode': themeStr,
       'dark_stage_hud_mode': darkStageHud,
       'active_profile_id': activeProfileId,
+      if (avatar.toSyncString() != null) 'avatar_ref': avatar.toSyncString(),
     };
   }
 
@@ -121,6 +184,7 @@ class PrefsSyncStore {
     String? themeMode,
     bool? darkStageHudMode,
     String? activeProfileId,
+    UserAvatar? avatar,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -144,6 +208,13 @@ class PrefsSyncStore {
       if (activeProfileId != null && activeProfileId.isNotEmpty) {
         AppPrefsCache.activeProfileId = activeProfileId;
         await prefs.setString(AppPrefsKeys.activeProfileId, activeProfileId);
+      }
+      if (avatar != null) {
+        await AppPrefsCache.persistAvatarToPrefs(
+          prefs,
+          avatar,
+          markSyncPending: false,
+        );
       }
       await setPending(false);
     } catch (_) {}
@@ -407,6 +478,105 @@ class SpeakerNameNotifier extends AsyncNotifier<String> {
       if (markCompleted) {
         await prefs.setBool(AppPrefsKeys.onboardingCompleted, true);
       }
+    } catch (_) {}
+  }
+}
+
+final userAvatarProvider =
+    NotifierProvider<UserAvatarNotifier, UserAvatar>(UserAvatarNotifier.new);
+
+class UserAvatarNotifier extends Notifier<UserAvatar> {
+  @override
+  UserAvatar build() {
+    _loadPersisted();
+    return AppPrefsCache.userAvatar;
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = AppPrefsCache._avatarFromPrefs(prefs);
+      AppPrefsCache.userAvatar = saved;
+      if (state != saved) {
+        state = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setPresetAvatar(String assetPath) async {
+    final previousLocal = state.localFilePath;
+    final next = UserAvatar.preset(assetPath);
+    AppPrefsCache.userAvatar = next;
+    AppPrefsCache.prefsSyncPending = true;
+    state = next;
+    if (previousLocal != null) {
+      await ref.read(avatarStorageServiceProvider).deleteLocalAvatar(previousLocal);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await AppPrefsCache.persistAvatarToPrefs(
+        prefs,
+        next,
+        markSyncPending: true,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setCustomAvatarBytes(Uint8List bytes) async {
+    final storage = ref.read(avatarStorageServiceProvider);
+    final savedPath = await storage.saveAvatarBytes(
+      bytes,
+      previousLocalPath: state.localFilePath,
+    );
+    final next = UserAvatar.custom(localFilePath: savedPath);
+    AppPrefsCache.userAvatar = next;
+    AppPrefsCache.prefsSyncPending = true;
+    state = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await AppPrefsCache.persistAvatarToPrefs(
+        prefs,
+        next,
+        markSyncPending: true,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearAvatar() async {
+    final previousLocal = state.localFilePath;
+    AppPrefsCache.userAvatar = UserAvatar.none;
+    AppPrefsCache.prefsSyncPending = true;
+    state = UserAvatar.none;
+    if (previousLocal != null) {
+      await ref.read(avatarStorageServiceProvider).deleteLocalAvatar(previousLocal);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await AppPrefsCache.persistAvatarToPrefs(
+        prefs,
+        UserAvatar.none,
+        markSyncPending: true,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> markRemoteSynced({
+    required String localFilePath,
+    required String remoteStoragePath,
+  }) async {
+    final next = UserAvatar.custom(
+      localFilePath: localFilePath,
+      remoteStoragePath: remoteStoragePath,
+    );
+    AppPrefsCache.userAvatar = next;
+    state = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await AppPrefsCache.persistAvatarToPrefs(
+        prefs,
+        next,
+        markSyncPending: false,
+      );
     } catch (_) {}
   }
 }
