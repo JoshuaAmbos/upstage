@@ -99,6 +99,7 @@ class _HudScreenContent extends ConsumerStatefulWidget {
 class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
   final ScrollController _transcriptScrollController = ScrollController();
   bool _isStopping = false;
+  bool _isTranscriptHidden = false;
 
   @override
   void dispose() {
@@ -779,8 +780,14 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     required Color secondaryText,
   }) {
     final bool hasTranscript = telemetry.liveTranscript.isNotEmpty;
-    final Color ringColor =
-        _statusColor(telemetry, AppColors.brandPrimary).withValues(alpha: 0.7);
+    final Color statusAccent = _statusColor(telemetry, AppColors.brandPrimary);
+    final Color ringColor = statusAccent.withValues(alpha: 0.78);
+    final double voiceLevel =
+        telemetry.isRecording && !telemetry.isIntentionalPause
+            ? telemetry.voiceRmsLevel.clamp(0.0, 1.0)
+            : 0.0;
+    final bool isSpeaking =
+        voiceLevel > 0.08 || (telemetry.currentWpm > 0 && !telemetry.isIntentionalPause);
 
     return Container(
       key: HudScreen.transcriptBoxKey,
@@ -795,15 +802,52 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SpeakerAvatar(
-            key: HudScreen.transcriptAvatarKey,
-            avatar: userAvatar,
-            fallbackInitial: speakerInitial,
-            radius: 22,
-            backgroundColor: AppColors.brandPrimary.withValues(alpha: 0.16),
-            foregroundColor: AppColors.brandPrimary,
-            borderColor: ringColor,
-            borderWidth: 1.75,
+          Tooltip(
+            message: _isTranscriptHidden
+                ? 'Show live transcript'
+                : 'Hide live transcript',
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _isTranscriptHidden = !_isTranscriptHidden);
+                },
+                child: AnimatedScale(
+                  scale: isSpeaking && telemetry.pulseAltPhase ? 1.06 : 1.0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: isSpeaking
+                          ? [
+                              BoxShadow(
+                                color: statusAccent.withValues(alpha: 0.34),
+                                blurRadius: 8 + (voiceLevel * 6),
+                                spreadRadius: 1,
+                              ),
+                            ]
+                          : const [],
+                    ),
+                    child: SpeakerAvatar(
+                      key: HudScreen.transcriptAvatarKey,
+                      avatar: userAvatar,
+                      fallbackInitial: speakerInitial,
+                      radius: 22,
+                      backgroundColor:
+                          AppColors.brandPrimary.withValues(alpha: 0.16),
+                      foregroundColor: AppColors.brandPrimary,
+                      borderColor: ringColor,
+                      borderWidth: isSpeaking ? 2.25 : 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -825,6 +869,14 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                         ),
                       ),
                     ),
+                    if (_isTranscriptHidden) ...[
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.visibility_off_rounded,
+                        size: 12,
+                        color: secondaryText,
+                      ),
+                    ],
                     if (telemetry.totalWords > 0) ...[
                       const SizedBox(width: 8),
                       Text(
@@ -841,7 +893,21 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                 ),
                 const SizedBox(height: 5),
                 Expanded(
-                  child: hasTranscript
+                  child: _isTranscriptHidden
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Transcript hidden • Tap avatar to show',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontStyle: FontStyle.italic,
+                              color: secondaryText.withValues(alpha: 0.85),
+                            ),
+                          ),
+                        )
+                      : hasTranscript
                       ? SingleChildScrollView(
                           controller: _transcriptScrollController,
                           physics: const ClampingScrollPhysics(),

@@ -59,10 +59,15 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
   Future<SpeechProfile> createProfile(
     TargetProfile target, {
     bool setActive = true,
+    String? avatarRef,
+    String? localImagePath,
   }) async {
     final db = ref.read(dbHelperProvider);
     final created = await db.saveProfile(
-      SpeechProfile.fromTargetProfile(target, isActive: setActive),
+      SpeechProfile.fromTargetProfile(target, isActive: setActive).copyWith(
+        avatarRef: avatarRef,
+        localImagePath: localImagePath,
+      ),
       setActive: setActive,
     );
     if (setActive) {
@@ -113,6 +118,8 @@ class ActiveProfileNotifier extends AsyncNotifier<SpeechProfile> {
       targetDurationSeconds: source.targetDurationSeconds,
       isActive: false,
       createdAt: DateTime.now().millisecondsSinceEpoch,
+      avatarRef: source.avatarRef,
+      localImagePath: source.localImagePath,
     );
     final saved = await db.saveProfile(duplicated, setActive: false);
     ref.invalidate(profilesListProvider);

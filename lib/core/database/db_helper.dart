@@ -61,6 +61,14 @@ class DbHelper {
         'ALTER TABLE ${DbTables.rehearsalSessions} ADD COLUMN transcript TEXT;',
       );
     }
+    if (oldVersion < 4) {
+      await db.execute(
+        'ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN avatar_ref TEXT;',
+      );
+      await db.execute(
+        'ALTER TABLE ${DbTables.speechProfiles} ADD COLUMN local_image_path TEXT;',
+      );
+    }
   }
 
   static Map<String, Object?> _withSyncPending(Map<String, Object?> map) {
@@ -465,6 +473,26 @@ class DbHelper {
       whereArgs: ['pending'],
     );
     return rows.map(SpeechProfile.fromMap).toList();
+  }
+
+  Future<void> updateProfileAvatarRef(
+    String profileId,
+    String? avatarRef,
+  ) async {
+    final db = await _getDb();
+    if (db == null) {
+      final existing = _fallback.getProfileById(profileId);
+      if (existing != null) {
+        _fallback.saveProfile(existing.copyWith(avatarRef: avatarRef));
+      }
+      return;
+    }
+    await db.update(
+      DbTables.speechProfiles,
+      {'avatar_ref': avatarRef},
+      where: 'id = ?',
+      whereArgs: [profileId],
+    );
   }
 
   Future<void> markProfilesSynced(List<String> ids) async {

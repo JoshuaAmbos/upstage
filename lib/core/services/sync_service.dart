@@ -130,24 +130,50 @@ class SyncService {
     final pending = await db.getPendingProfiles();
     if (pending.isEmpty) return;
 
+    final storage = _ref.read(avatarStorageServiceProvider);
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    final payload = pending
-        .map(
-          (p) => {
-            'user_id': userId,
-            'id': p.id,
-            'title': p.title,
-            'min_wpm': p.minWpm,
-            'max_wpm': p.maxWpm,
-            'rush_threshold': p.rushThreshold,
-            'target_duration_seconds': p.targetDurationSeconds,
-            'is_active': p.isActive,
-            'created_at': p.createdAt,
-            'updated_at': nowIso,
-            'deleted_at': null,
-          },
-        )
-        .toList();
+    final List<Map<String, Object?>> payload = [];
+
+    for (var profile in pending) {
+      String? effectiveAvatarRef = profile.avatarRef;
+      final localPath = profile.localImagePath;
+      final needsUpload = localPath != null &&
+          localPath.isNotEmpty &&
+          (effectiveAvatarRef == null ||
+              !effectiveAvatarRef.startsWith('storage:'));
+      if (needsUpload) {
+        final bytes = await storage.readLocalBytes(localPath);
+        if (bytes != null) {
+          final remotePath =
+              '$userId/profile_${profile.id}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          await client.storage.from(avatarStorageBucket).uploadBinary(
+                remotePath,
+                bytes,
+                fileOptions: const FileOptions(
+                  contentType: 'image/jpeg',
+                  upsert: true,
+                ),
+              );
+          effectiveAvatarRef = 'storage:$remotePath';
+          await db.updateProfileAvatarRef(profile.id, effectiveAvatarRef);
+        }
+      }
+
+      payload.add({
+        'user_id': userId,
+        'id': profile.id,
+        'title': profile.title,
+        'min_wpm': profile.minWpm,
+        'max_wpm': profile.maxWpm,
+        'rush_threshold': profile.rushThreshold,
+        'target_duration_seconds': profile.targetDurationSeconds,
+        'is_active': profile.isActive,
+        'created_at': profile.createdAt,
+        'avatar_ref': effectiveAvatarRef,
+        'updated_at': nowIso,
+        'deleted_at': null,
+      });
+    }
 
     await client
         .from(DbTables.speechProfiles)
@@ -222,19 +248,54 @@ class SyncService {
         .eq('user_id', userId)
         .isFilter('deleted_at', null);
 
-    final profiles = (profileRows as List<dynamic>).map((raw) {
+    final storage = _ref.read(avatarStorageServiceProvider);
+    final List<SpeechProfile> profiles = [];
+    for (final raw in profileRows as List<dynamic>) {
       final row = Map<String, Object?>.from(raw as Map);
-      return SpeechProfile(
-        id: row['id'] as String,
-        title: row['title'] as String,
-        minWpm: (row['min_wpm'] as num).toInt(),
-        maxWpm: (row['max_wpm'] as num).toInt(),
-        rushThreshold: (row['rush_threshold'] as num).toInt(),
-        targetDurationSeconds: (row['target_duration_seconds'] as num).toInt(),
-        isActive: (row['is_active'] as bool?) ?? false,
-        createdAt: (row['created_at'] as num).toInt(),
+      final id = row['id'] as String;
+      final remoteAvatarRef = row['avatar_ref'] as String?;
+      final existing = await db.getProfileById(id);
+      String? localImagePath = existing?.localImagePath;
+
+      if (remoteAvatarRef != null && remoteAvatarRef.startsWith('storage:')) {
+        final remotePath = remoteAvatarRef.substring('storage:'.length);
+        final alreadyCached = existing?.avatarRef == remoteAvatarRef &&
+            localImagePath != null &&
+            File(localImagePath).existsSync();
+        if (!alreadyCached) {
+          try {
+            final bytes = await client.storage
+                .from(avatarStorageBucket)
+                .download(remotePath);
+            localImagePath = await storage.saveAvatarBytes(
+              bytes,
+              previousLocalPath: localImagePath,
+            );
+          } catch (e) {
+            if (kDebugMode) {
+              debugPrint('SyncService profile avatar download failed: $e');
+            }
+          }
+        }
+      } else {
+        localImagePath = null;
+      }
+
+      profiles.add(
+        SpeechProfile(
+          id: id,
+          title: row['title'] as String,
+          minWpm: (row['min_wpm'] as num).toInt(),
+          maxWpm: (row['max_wpm'] as num).toInt(),
+          rushThreshold: (row['rush_threshold'] as num).toInt(),
+          targetDurationSeconds: (row['target_duration_seconds'] as num).toInt(),
+          isActive: (row['is_active'] as bool?) ?? false,
+          createdAt: (row['created_at'] as num).toInt(),
+          avatarRef: remoteAvatarRef,
+          localImagePath: localImagePath,
+        ),
       );
-    }).toList();
+    }
 
     await db.upsertSyncedProfiles(profiles);
 

@@ -4,12 +4,15 @@ import '../../core/models/target_profile.dart';
 import '../../core/providers/app_preferences_provider.dart';
 import '../../core/theme/hud_colors.dart';
 import '../../core/widgets/pacing_spectrum_bar.dart';
+import '../../core/widgets/speaker_avatar.dart';
 import '../../features/home/presentation/main_shell.dart';
 import '../../features/profiles/presentation/providers/profile_providers.dart';
 import 'widgets/onboarding_back_button.dart';
 import 'widgets/onboarding_step_footer.dart';
 
-class OnboardingReadyStep extends StatefulWidget {
+class OnboardingReadyStep extends StatelessWidget {
+  static const Key stagePassAvatarKey = Key('onboarding_stage_pass_avatar');
+
   final String speakerName;
   final TargetProfile profile;
 
@@ -20,10 +23,32 @@ class OnboardingReadyStep extends StatefulWidget {
   });
 
   @override
-  State<OnboardingReadyStep> createState() => _OnboardingReadyStepState();
+  Widget build(BuildContext context) {
+    return EnsureProviderScope(
+      child: _OnboardingReadyStepContent(
+        speakerName: speakerName,
+        profile: profile,
+      ),
+    );
+  }
 }
 
-class _OnboardingReadyStepState extends State<OnboardingReadyStep>
+class _OnboardingReadyStepContent extends ConsumerStatefulWidget {
+  final String speakerName;
+  final TargetProfile profile;
+
+  const _OnboardingReadyStepContent({
+    required this.speakerName,
+    required this.profile,
+  });
+
+  @override
+  ConsumerState<_OnboardingReadyStepContent> createState() =>
+      _OnboardingReadyStepContentState();
+}
+
+class _OnboardingReadyStepContentState
+    extends ConsumerState<_OnboardingReadyStepContent>
     with SingleTickerProviderStateMixin {
   late final AnimationController _badgeController;
   late final Animation<double> _badgeScale;
@@ -51,6 +76,11 @@ class _OnboardingReadyStepState extends State<OnboardingReadyStep>
   Widget build(BuildContext context) {
     final colors = context.colors;
     final profile = widget.profile;
+    final userAvatar = ref.watch(userAvatarProvider);
+    final trimmedName = widget.speakerName.trim();
+    final speakerInitial = trimmedName.isNotEmpty
+        ? trimmedName.characters.first.toUpperCase()
+        : 'U';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -102,17 +132,48 @@ class _OnboardingReadyStepState extends State<OnboardingReadyStep>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'STAGE PASS',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.0,
-                              color: colors.brandPrimary,
+                          SpeakerAvatar(
+                            key: OnboardingReadyStep.stagePassAvatarKey,
+                            avatar: userAvatar,
+                            fallbackInitial: speakerInitial,
+                            radius: 22,
+                            backgroundColor:
+                                colors.brandPrimary.withValues(alpha: 0.14),
+                            foregroundColor: colors.brandPrimary,
+                            borderColor: colors.brandPrimary,
+                            borderWidth: 1.5,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'STAGE PASS',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.0,
+                                    color: colors.brandPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  profile.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: -0.3,
+                                    color: colors.textHeading,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          const SizedBox(width: 8),
                           ScaleTransition(
                             scale: _badgeScale,
                             child: FadeTransition(
@@ -125,16 +186,6 @@ class _OnboardingReadyStepState extends State<OnboardingReadyStep>
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        profile.title,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: -0.3,
-                          color: colors.textHeading,
-                        ),
                       ),
                       const SizedBox(height: 14),
                       PacingSpectrumBar(

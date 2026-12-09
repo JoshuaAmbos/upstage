@@ -1,6 +1,6 @@
 class DbTables {
   static const String databaseName = 'upstage_rehearsal.db';
-  static const int databaseVersion = 3;
+  static const int databaseVersion = 4;
 
   static const String speechProfiles = 'speech_profiles';
   static const String rehearsalSessions = 'rehearsal_sessions';
@@ -17,6 +17,8 @@ class DbTables {
       target_duration_seconds INTEGER NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
+      avatar_ref TEXT,
+      local_image_path TEXT,
       updated_at INTEGER NOT NULL DEFAULT 0,
       sync_status TEXT NOT NULL DEFAULT 'pending'
     )

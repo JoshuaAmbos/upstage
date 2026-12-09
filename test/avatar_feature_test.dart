@@ -1,18 +1,28 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:cce106_upstage/core/constants/app_assets.dart';
 import 'package:cce106_upstage/core/database/db_helper.dart';
+import 'package:cce106_upstage/core/database/tables.dart';
+import 'package:cce106_upstage/core/models/target_profile.dart';
 import 'package:cce106_upstage/core/models/user_avatar.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/services/avatar_storage_service.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/widgets/speaker_avatar.dart';
+import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/widgets/avatar_picker_sheet.dart';
+import 'package:cce106_upstage/features/profiles/domain/speech_profile.dart';
+import 'package:cce106_upstage/features/profiles/presentation/profiles_screen.dart';
 import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
+import 'package:cce106_upstage/features/profiles/presentation/widgets/profile_editor_sheet.dart';
+import 'package:cce106_upstage/features/sessions/domain/rehearsal_session.dart';
+import 'package:cce106_upstage/features/sessions/presentation/widgets/session_detail_sheet.dart';
+import 'package:cce106_upstage/screens/onboarding/onboarding_ready_screen.dart';
+import 'package:cce106_upstage/screens/onboarding/what_is_your_name_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
@@ -264,5 +274,237 @@ void main() {
     final avatarRect = tester.getRect(find.byKey(HudScreen.transcriptAvatarKey));
     final labelRect = tester.getRect(find.text('LIVE TRANSCRIPT'));
     expect(avatarRect.right, lessThan(labelRect.left));
+
+    // Tapping the avatar toggles live transcript visibility.
+    await tester.tap(find.byKey(HudScreen.transcriptAvatarKey));
+    await tester.pump();
+    expect(
+      find.text('Transcript hidden • Tap avatar to show'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.visibility_off_rounded), findsOneWidget);
+
+    await tester.tap(find.byKey(HudScreen.transcriptAvatarKey));
+    await tester.pump();
+    expect(
+      find.text('Start speaking to see live transcript...'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('HomeScreen header avatar opens AvatarPickerSheet without overflow on 320px width',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [dbHelperProvider.overrideWithValue(db)],
+        child: const MaterialApp(
+          home: Scaffold(body: HomeScreen(speakerName: 'Alexander Hamilton')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(HomeScreen.avatarButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Choose Profile Avatar'), findsOneWidget);
+  });
+
+  testWidgets('Onboarding name step selects avatar and Stage Pass displays it',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(text: 'Josh');
+    addTearDown(nameController.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: WhatIsYourNameStep(
+              formKey: formKey,
+              controller: nameController,
+              onSubmit: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('onboarding_avatar_preset_3')));
+    await tester.pumpAndSettle();
+    expect(
+      AppPrefsCache.userAvatar,
+      UserAvatar.preset(AppAssets.userAvatars[2]),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: OnboardingReadyStep(
+              speakerName: 'Josh',
+              profile: TargetProfile.presets.first,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final passAvatar = tester.widget<SpeakerAvatar>(
+      find.byKey(OnboardingReadyStep.stagePassAvatarKey),
+    );
+    expect(passAvatar.avatar, UserAvatar.preset(AppAssets.userAvatars[2]));
+  });
+
+  testWidgets('SessionDetailSheet shows transcript speaker badge and Rehearsal Card summary',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    String? clipboardText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        clipboardText = args['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    final db = await _openTestDb();
+    addTearDown(db.close);
+    AppPrefsCache.showTranscriptInSessions = true;
+    await PrefsSyncStore.applyRemote(
+      avatar: UserAvatar.preset(AppAssets.userAvatars[4]),
+    );
+
+    final profile = SpeechProfile.defaultCapstone();
+    final session = RehearsalSession(
+      id: 'summary_card_run_1',
+      profileId: profile.id,
+      startTimestamp: 1700000100000,
+      actualDurationSeconds: 90,
+      totalWords: 210,
+      averageWpm: 140.0,
+      pauseCount: 2,
+      paceConsistencyScore: 91.0,
+      transcript: 'Good morning judges, here is our capstone summary.',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [dbHelperProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: SessionDetailSheet(
+              session: session,
+              profile: profile,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    expect(
+      find.byKey(SessionDetailSheet.transcriptSpeakerBadgeKey),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(SessionDetailSheet.shareSummaryButtonKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Rehearsal Card'), findsOneWidget);
+    expect(find.text('UPSTAGE'), findsOneWidget);
+
+    await tester.tap(find.text('Copy Text'));
+    await tester.pump();
+    expect(clipboardText, contains('Upstage Rehearsal Summary'));
+    expect(clipboardText, contains('140 WPM'));
+  });
+
+  testWidgets('ProfileEditorSheet saves per-profile badge to SQLite v4 and shows on ProfilesScreen',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    expect(DbTables.databaseVersion, 4);
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [dbHelperProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const Scaffold(body: ProfilesScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byKey(ProfilesScreen.createProfileButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.enterText(
+      find.byKey(ProfileEditorSheet.titleFieldKey),
+      'Board Pitch',
+    );
+    await tester.tap(find.byKey(ProfileEditorSheet.badgePickerButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Profile Badge'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('avatar_preset_6')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.ensureVisible(find.byKey(AvatarPickerSheet.doneButtonKey));
+    await tester.tap(find.byKey(AvatarPickerSheet.doneButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final profiles = await db.getAllProfiles();
+    final created = profiles.firstWhere((p) => p.title == 'Board Pitch');
+    expect(
+      created.avatarRef,
+      'preset:assets/user_avatars/vibrent_6.png',
+    );
+    expect(
+      created.resolvedAvatar,
+      UserAvatar.preset(AppAssets.userAvatars[5]),
+    );
   });
 }

@@ -12,13 +12,27 @@ import '../../../../core/widgets/speaker_avatar.dart';
 Future<void> showAvatarPickerSheet(
   BuildContext context, {
   required String fallbackInitial,
+  UserAvatar? initialAvatar,
+  String title = 'Choose Profile Avatar',
+  String subtitle = 'Select an Upstage character or upload a custom photo.',
+  String emptySubtitle = 'Using your speaker name initial',
+  String selectedSubtitle = 'Displayed on your speaker profile',
+  Future<void> Function(UserAvatar avatar)? onAvatarChanged,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => AvatarPickerSheet(fallbackInitial: fallbackInitial),
+    builder: (_) => AvatarPickerSheet(
+      fallbackInitial: fallbackInitial,
+      initialAvatar: initialAvatar,
+      title: title,
+      subtitle: subtitle,
+      emptySubtitle: emptySubtitle,
+      selectedSubtitle: selectedSubtitle,
+      onAvatarChanged: onAvatarChanged,
+    ),
   );
 }
 
@@ -29,10 +43,22 @@ class AvatarPickerSheet extends ConsumerStatefulWidget {
   static const Key doneButtonKey = Key('avatar_picker_done_button');
 
   final String fallbackInitial;
+  final UserAvatar? initialAvatar;
+  final String title;
+  final String subtitle;
+  final String emptySubtitle;
+  final String selectedSubtitle;
+  final Future<void> Function(UserAvatar avatar)? onAvatarChanged;
 
   const AvatarPickerSheet({
     super.key,
     required this.fallbackInitial,
+    this.initialAvatar,
+    this.title = 'Choose Profile Avatar',
+    this.subtitle = 'Select an Upstage character or upload a custom photo.',
+    this.emptySubtitle = 'Using your speaker name initial',
+    this.selectedSubtitle = 'Displayed on your speaker profile',
+    this.onAvatarChanged,
   });
 
   @override
@@ -41,6 +67,42 @@ class AvatarPickerSheet extends ConsumerStatefulWidget {
 
 class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
   bool _isUploading = false;
+  late UserAvatar _draftAvatar;
+
+  bool get _isScopedCallbackMode => widget.onAvatarChanged != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _draftAvatar = widget.initialAvatar ?? UserAvatar.none;
+  }
+
+  Future<void> _applyPreset(String assetPath) async {
+    if (_isScopedCallbackMode) {
+      final prevLocal = _draftAvatar.localFilePath;
+      final next = UserAvatar.preset(assetPath);
+      setState(() => _draftAvatar = next);
+      if (prevLocal != null) {
+        await ref.read(avatarStorageServiceProvider).deleteLocalAvatar(prevLocal);
+      }
+      await widget.onAvatarChanged!(next);
+      return;
+    }
+    await ref.read(userAvatarProvider.notifier).setPresetAvatar(assetPath);
+  }
+
+  Future<void> _applyReset() async {
+    if (_isScopedCallbackMode) {
+      final prevLocal = _draftAvatar.localFilePath;
+      setState(() => _draftAvatar = UserAvatar.none);
+      if (prevLocal != null) {
+        await ref.read(avatarStorageServiceProvider).deleteLocalAvatar(prevLocal);
+      }
+      await widget.onAvatarChanged!(UserAvatar.none);
+      return;
+    }
+    await ref.read(userAvatarProvider.notifier).clearAvatar();
+  }
 
   Future<void> _pickCustomImage(ImageSource source) async {
     if (_isUploading) return;
@@ -53,7 +115,20 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
         if (mounted) setState(() => _isUploading = false);
         return;
       }
-      await ref.read(userAvatarProvider.notifier).setCustomAvatarBytes(bytes);
+      if (_isScopedCallbackMode) {
+        final storage = ref.read(avatarStorageServiceProvider);
+        final savedPath = await storage.saveAvatarBytes(
+          bytes,
+          previousLocalPath: _draftAvatar.localFilePath,
+        );
+        final next = UserAvatar.custom(localFilePath: savedPath);
+        if (mounted) {
+          setState(() => _draftAvatar = next);
+        }
+        await widget.onAvatarChanged!(next);
+      } else {
+        await ref.read(userAvatarProvider.notifier).setCustomAvatarBytes(bytes);
+      }
       if (!mounted) return;
       setState(() => _isUploading = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -79,7 +154,8 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final avatar = ref.watch(userAvatarProvider);
+    final avatar =
+        _isScopedCallbackMode ? _draftAvatar : ref.watch(userAvatarProvider);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
 
     return ConstrainedBox(
@@ -120,7 +196,7 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Choose Profile Avatar',
+                                widget.title,
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -130,7 +206,7 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Select an Upstage character or upload a custom photo.',
+                                widget.subtitle,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   color: colors.textSecondary,
@@ -252,9 +328,7 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
                             isSelected: isSelected,
                             onTap: () async {
                               HapticFeedback.selectionClick();
-                              await ref
-                                  .read(userAvatarProvider.notifier)
-                                  .setPresetAvatar(assetPath);
+                              await _applyPreset(assetPath);
                             },
                           );
                         },
@@ -325,8 +399,8 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
                 const SizedBox(height: 2),
                 Text(
                   avatar.isNone
-                      ? 'Using your speaker name initial'
-                      : 'Displayed on your speaker profile',
+                      ? widget.emptySubtitle
+                      : widget.selectedSubtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -343,7 +417,7 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
               key: AvatarPickerSheet.resetButtonKey,
               onPressed: () async {
                 HapticFeedback.selectionClick();
-                await ref.read(userAvatarProvider.notifier).clearAvatar();
+                await _applyReset();
               },
               style: TextButton.styleFrom(
                 padding:

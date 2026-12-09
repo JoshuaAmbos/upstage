@@ -3,13 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_assets.dart';
 import '../../../core/models/target_profile.dart';
+import '../../../core/models/user_avatar.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/plan_provider.dart';
 import '../../../core/theme/hud_colors.dart';
 import '../../../core/widgets/paywall_sheet.dart';
 import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/pulsing_hero_fab.dart';
+import '../../../core/widgets/speaker_avatar.dart';
 import '../../hud/presentation/hud_screen.dart';
+import '../../me/presentation/widgets/avatar_picker_sheet.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../../profiles/presentation/providers/profile_providers.dart';
 import '../../profiles/presentation/widgets/profile_editor_sheet.dart';
@@ -25,6 +28,7 @@ class HomeScreen extends StatelessWidget {
   static const Key viewAllRunsButtonKey = Key('home_view_all_runs_button');
   static const Key avgWpmCardKey = Key('home_avg_wpm_card');
   static const Key paceConsistencyCardKey = Key('home_pace_consistency_card');
+  static const Key avatarButtonKey = Key('home_avatar_button');
 
   final String speakerName;
   final TargetProfile activeProfile;
@@ -237,6 +241,7 @@ class _HomeScreenBody extends ConsumerWidget {
     final colors = context.colors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final speakerAsync = ref.watch(speakerNameProvider);
+    final userAvatar = ref.watch(userAvatarProvider);
     final activeProfileAsync = ref.watch(activeProfileProvider);
     final sessionsAsync = ref.watch(activeProfileSessionsProvider);
 
@@ -246,6 +251,9 @@ class _HomeScreenBody extends ConsumerWidget {
         : (fallbackSpeakerName.trim().isNotEmpty
             ? fallbackSpeakerName.trim()
             : 'Speaker');
+    final speakerInitial = resolvedSpeakerName.isNotEmpty
+        ? resolvedSpeakerName.characters.first.toUpperCase()
+        : 'U';
 
     final SpeechProfile activeProfile = activeProfileAsync.value ??
         SpeechProfile.fromTargetProfile(fallbackProfile, isActive: true);
@@ -283,6 +291,8 @@ class _HomeScreenBody extends ConsumerWidget {
                   child: _buildTopHeader(
                     context: context,
                     colors: colors,
+                    userAvatar: userAvatar,
+                    speakerInitial: speakerInitial,
                     greeting: _timeOfDayGreeting(now),
                     speakerName: resolvedSpeakerName,
                     dateLabel: _formatHeaderDate(now),
@@ -338,6 +348,8 @@ class _HomeScreenBody extends ConsumerWidget {
   Widget _buildTopHeader({
     required BuildContext context,
     required UpstageColors colors,
+    required UserAvatar userAvatar,
+    required String speakerInitial,
     required String greeting,
     required String speakerName,
     required String dateLabel,
@@ -345,6 +357,31 @@ class _HomeScreenBody extends ConsumerWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            key: HomeScreen.avatarButtonKey,
+            customBorder: const CircleBorder(),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              showAvatarPickerSheet(
+                context,
+                fallbackInitial: speakerInitial,
+              );
+            },
+            child: SpeakerAvatar(
+              avatar: userAvatar,
+              fallbackInitial: speakerInitial,
+              radius: 21,
+              backgroundColor: AppColors.brandPrimary.withValues(alpha: 0.14),
+              foregroundColor: AppColors.brandPrimary,
+              borderColor: colors.inputBorder,
+              borderWidth: 1,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,13 +391,13 @@ class _HomeScreenBody extends ConsumerWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 22,
                   fontWeight: FontWeight.bold,
                   letterSpacing: -0.4,
                   color: colors.textHeading,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 dateLabel,
                 maxLines: 1,
@@ -1371,6 +1408,21 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                           padding: const EdgeInsets.all(14),
                           child: Row(
                             children: [
+                              if (!profile.resolvedAvatar.isNone) ...[
+                                SpeakerAvatar(
+                                  avatar: profile.resolvedAvatar,
+                                  fallbackInitial: profile.title.isNotEmpty
+                                      ? profile.title.characters.first
+                                          .toUpperCase()
+                                      : 'P',
+                                  radius: 18,
+                                  borderColor: isSelected
+                                      ? AppColors.brandPrimary
+                                      : colors.inputBorder,
+                                  borderWidth: isSelected ? 1.5 : 1,
+                                ),
+                                const SizedBox(width: 12),
+                              ],
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

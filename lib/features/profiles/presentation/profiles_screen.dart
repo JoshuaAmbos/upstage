@@ -8,6 +8,7 @@ import '../../../core/theme/hud_colors.dart';
 import '../../../core/widgets/paywall_sheet.dart';
 import '../../../core/widgets/pro_badge.dart';
 import '../../../core/widgets/pulsing_hero_fab.dart';
+import '../../../core/widgets/speaker_avatar.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../domain/speech_profile.dart';
 import 'providers/profile_providers.dart';
@@ -677,6 +678,20 @@ class _SavedProfileRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 13, 6, 13),
           child: Row(
             children: [
+              if (!profile.resolvedAvatar.isNone) ...[
+                SpeakerAvatar(
+                  avatar: profile.resolvedAvatar,
+                  fallbackInitial: profile.title.isNotEmpty
+                      ? profile.title.characters.first.toUpperCase()
+                      : 'P',
+                  radius: 18,
+                  borderColor: profile.isActive
+                      ? colors.brandPrimary
+                      : colors.inputBorder,
+                  borderWidth: profile.isActive ? 1.5 : 1,
+                ),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
