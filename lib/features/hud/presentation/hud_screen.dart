@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/target_profile.dart';
+import '../../../core/models/user_avatar.dart';
 import '../../../core/providers/app_preferences_provider.dart';
 import '../../../core/providers/plan_provider.dart';
 import '../../../core/theme/hud_colors.dart';
+import '../../../core/widgets/speaker_avatar.dart';
 import '../../profiles/domain/speech_profile.dart';
 import '../domain/telemetry_calculator.dart';
 import 'controllers/telemetry_engine_controller.dart';
@@ -39,6 +41,7 @@ class HudScreen extends StatelessWidget {
   static const Key peripheralBorderKey = Key('hud_peripheral_border');
   static const Key wpmGaugeKey = Key('hud_wpm_gauge');
   static const Key transcriptBoxKey = Key('hud_live_transcript_box');
+  static const Key transcriptAvatarKey = Key('hud_transcript_avatar');
   static const Key stopButtonKey = Key('hud_stop_button');
 
   final SpeechProfile? speechProfile;
@@ -314,6 +317,10 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
     );
 
     final telemetry = ref.watch(telemetryEngineProvider);
+    final userAvatar = ref.watch(userAvatarProvider);
+    final speakerName = ref.watch(speakerNameProvider).value?.trim() ?? '';
+    final speakerInitial =
+        speakerName.isNotEmpty ? speakerName.characters.first.toUpperCase() : 'U';
     final darkStageHud = ref.watch(effectiveDarkStageHudProvider);
     final isDark =
         darkStageHud || Theme.of(context).brightness == Brightness.dark;
@@ -420,6 +427,8 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
                                 const EdgeInsets.symmetric(horizontal: 24),
                             child: _buildLiveTranscriptBox(
                               telemetry: telemetry,
+                              userAvatar: userAvatar,
+                              speakerInitial: speakerInitial,
                               cardBg: cardBg,
                               cardBorder: cardBorder,
                               primaryText: primaryText,
@@ -762,108 +771,137 @@ class _HudScreenContentState extends ConsumerState<_HudScreenContent> {
 
   Widget _buildLiveTranscriptBox({
     required TelemetryEngineState telemetry,
+    required UserAvatar userAvatar,
+    required String speakerInitial,
     required Color cardBg,
     required Color cardBorder,
     required Color primaryText,
     required Color secondaryText,
   }) {
     final bool hasTranscript = telemetry.liveTranscript.isNotEmpty;
+    final Color ringColor =
+        _statusColor(telemetry, AppColors.brandPrimary).withValues(alpha: 0.7);
 
     return Container(
       key: HudScreen.transcriptBoxKey,
       width: double.infinity,
-      height: 72,
+      height: 76,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: cardBorder, width: 1),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'LIVE TRANSCRIPT',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.9,
-                  color: AppColors.brandPrimary,
-                ),
-              ),
-              if (telemetry.totalWords > 0)
-                Text(
-                  '${telemetry.totalWords} ${telemetry.totalWords == 1 ? 'word' : 'words'}',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: secondaryText,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-            ],
+          SpeakerAvatar(
+            key: HudScreen.transcriptAvatarKey,
+            avatar: userAvatar,
+            fallbackInitial: speakerInitial,
+            radius: 22,
+            backgroundColor: AppColors.brandPrimary.withValues(alpha: 0.16),
+            foregroundColor: AppColors.brandPrimary,
+            borderColor: ringColor,
+            borderWidth: 1.75,
           ),
-          const SizedBox(height: 5),
+          const SizedBox(width: 12),
           Expanded(
-            child: hasTranscript
-                ? SingleChildScrollView(
-                    controller: _transcriptScrollController,
-                    physics: const ClampingScrollPhysics(),
-                    child: Text(
-                      telemetry.liveTranscript,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        height: 1.35,
-                        color: primaryText,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'LIVE TRANSCRIPT',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.9,
+                          color: AppColors.brandPrimary,
+                        ),
                       ),
                     ),
-                  )
-                : telemetry.isInitializingModel
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: Row(
-                          children: [
-                            const SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.8,
-                                color: AppColors.brandPrimary,
-                              ),
+                    if (telemetry.totalWords > 0) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '${telemetry.totalWords} ${telemetry.totalWords == 1 ? 'word' : 'words'}',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: secondaryText,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Expanded(
+                  child: hasTranscript
+                      ? SingleChildScrollView(
+                          controller: _transcriptScrollController,
+                          physics: const ClampingScrollPhysics(),
+                          child: Text(
+                            telemetry.liveTranscript,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.35,
+                              color: primaryText,
                             ),
-                            const SizedBox(width: 9),
-                            Expanded(
+                          ),
+                        )
+                      : telemetry.isInitializingModel
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                children: [
+                                  const SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                      color: AppColors.brandPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Text(
+                                      'Initializing speech engine...',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontStyle: FontStyle.italic,
+                                        color: secondaryText.withValues(
+                                          alpha: 0.9,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Align(
+                              alignment: Alignment.centerLeft,
                               child: Text(
-                                'Initializing speech engine...',
-                                maxLines: 1,
+                                'Start speaking to see live transcript...',
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontStyle: FontStyle.italic,
-                                  color: secondaryText.withValues(alpha: 0.9),
+                                  color: secondaryText.withValues(alpha: 0.85),
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                      )
-                    : Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Start speaking to see live transcript...',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontStyle: FontStyle.italic,
-                            color: secondaryText.withValues(alpha: 0.85),
-                          ),
-                        ),
-                      ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

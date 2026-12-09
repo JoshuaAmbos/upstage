@@ -7,6 +7,8 @@ import 'package:cce106_upstage/core/models/user_avatar.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
 import 'package:cce106_upstage/core/services/avatar_storage_service.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
+import 'package:cce106_upstage/core/widgets/speaker_avatar.dart';
+import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/widgets/avatar_picker_sheet.dart';
 import 'package:cce106_upstage/features/profiles/presentation/providers/profile_providers.dart';
@@ -231,5 +233,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('J'), findsOneWidget);
     expect(find.text('Initials'), findsOneWidget);
+  });
+
+  testWidgets('HudScreen displays selected speaker avatar on the left of live transcript',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final preset = UserAvatar.preset(AppAssets.userAvatars[1]);
+    await PrefsSyncStore.applyRemote(avatar: preset);
+    AppPrefsCache.speakerName = 'Joshua';
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HudScreen(autoTick: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final avatarWidget = tester.widget<SpeakerAvatar>(
+      find.byKey(HudScreen.transcriptAvatarKey),
+    );
+    expect(avatarWidget.avatar, preset);
+
+    final avatarRect = tester.getRect(find.byKey(HudScreen.transcriptAvatarKey));
+    final labelRect = tester.getRect(find.text('LIVE TRANSCRIPT'));
+    expect(avatarRect.right, lessThan(labelRect.left));
   });
 }
