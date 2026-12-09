@@ -12,6 +12,12 @@ const String _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield const LicenseEntryWithLineBreaks(
+      ['alohe/avatars'],
+      'Predefined speaker profile avatars in assets/user_avatars/ are sourced from https://github.com/alohe/avatars.',
+    );
+  });
   await AppPrefsCache.preload();
   if (_supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty) {
     await Supabase.initialize(

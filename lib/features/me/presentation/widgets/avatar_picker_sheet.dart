@@ -259,7 +259,16 @@ class _AvatarPickerSheetState extends ConsumerState<AvatarPickerSheet> {
                           );
                         },
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Avatars by alohe/avatars (github.com/alohe/avatars)',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
                       SizedBox(
                         height: 48,
                         child: ElevatedButton(

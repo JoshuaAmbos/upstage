@@ -192,6 +192,10 @@ void main() {
     await tester.tap(find.byKey(MeScreen.avatarButtonKey));
     await tester.pumpAndSettle();
     expect(find.text('Choose Profile Avatar'), findsOneWidget);
+    expect(
+      find.text('Avatars by alohe/avatars (github.com/alohe/avatars)'),
+      findsOneWidget,
+    );
 
     // Pick predefined avatar #4 (updates both preview card and MeScreen behind sheet).
     await tester.tap(find.byKey(const ValueKey('avatar_preset_4')));

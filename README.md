@@ -85,3 +85,9 @@ flutter run
 flutter analyze
 flutter test
 ```
+
+---
+
+## Credits
+
+- **Predefined User Avatars:** [alohe/avatars](https://github.com/alohe/avatars) (`assets/user_avatars/`)

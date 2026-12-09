@@ -159,6 +159,24 @@ class _SettingsScreenBody extends ConsumerWidget {
                     color: colors.textSecondary,
                   ),
                 ),
+                const SizedBox(height: 14),
+                Text(
+                  'Avatar Credits',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textHeading,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Predefined speaker avatars are from alohe/avatars (https://github.com/alohe/avatars).',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: colors.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
