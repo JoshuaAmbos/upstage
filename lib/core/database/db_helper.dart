@@ -562,15 +562,26 @@ class DbHelper {
         if (existing.isNotEmpty && existing.first['sync_status'] == 'pending') {
           continue;
         }
-        await txn.insert(
-          DbTables.speechProfiles,
-          {
-            ...profile.toMap(),
-            'updated_at': now,
-            'sync_status': 'synced',
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        final rowValues = {
+          ...profile.toMap(),
+          'updated_at': now,
+          'sync_status': 'synced',
+        };
+        if (existing.isNotEmpty) {
+          // Update in place instead of INSERT OR REPLACE, which deletes the
+          // row first and triggers ON DELETE CASCADE on rehearsal_sessions.
+          await txn.update(
+            DbTables.speechProfiles,
+            rowValues,
+            where: 'id = ?',
+            whereArgs: [profile.id],
+          );
+        } else {
+          await txn.insert(
+            DbTables.speechProfiles,
+            rowValues,
+          );
+        }
       }
     });
   }
@@ -585,7 +596,18 @@ class DbHelper {
 
     await db.transaction((txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
+      final profileRows = await txn.query(
+        DbTables.speechProfiles,
+        columns: ['id'],
+      );
+      final validProfileIds = {
+        for (final row in profileRows) row['id'] as String,
+      };
+
       for (final session in sessions) {
+        if (!validProfileIds.contains(session.profileId)) {
+          continue;
+        }
         final existing = await txn.query(
           DbTables.rehearsalSessions,
           columns: ['sync_status'],
@@ -596,15 +618,26 @@ class DbHelper {
         if (existing.isNotEmpty && existing.first['sync_status'] == 'pending') {
           continue;
         }
-        await txn.insert(
-          DbTables.rehearsalSessions,
-          {
-            ...session.toMap(),
-            'updated_at': now,
-            'sync_status': 'synced',
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        final rowValues = {
+          ...session.toMap(),
+          'updated_at': now,
+          'sync_status': 'synced',
+        };
+        if (existing.isNotEmpty) {
+          // Update in place instead of INSERT OR REPLACE, which deletes the
+          // row first and triggers ON DELETE CASCADE on telemetry_points.
+          await txn.update(
+            DbTables.rehearsalSessions,
+            rowValues,
+            where: 'id = ?',
+            whereArgs: [session.id],
+          );
+        } else {
+          await txn.insert(
+            DbTables.rehearsalSessions,
+            rowValues,
+          );
+        }
 
         final points = telemetryBySession[session.id];
         if (points != null && points.isNotEmpty) {

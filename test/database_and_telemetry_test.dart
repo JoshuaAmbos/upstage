@@ -191,6 +191,98 @@ void main() {
       expect(switchedBack.length, 1);
       expect(switchedBack.first.id, 'cap_run_1');
     });
+
+    test(
+        'upsertSyncedSessionsAndTelemetry skips orphaned sessions and upsertSyncedProfiles preserves child sessions',
+        () async {
+      final rawDb = await _createInMemorySqlite();
+      final db = DbHelper.withDatabase(rawDb);
+      addTearDown(() => db.close());
+
+      final active = await db.getActiveProfile();
+      await db.markProfilesSynced([active.id]);
+
+      await db.saveSessionWithTelemetry(
+        session: RehearsalSession(
+          id: 'local_sess_1',
+          profileId: active.id,
+          startTimestamp: 1700000001000,
+          actualDurationSeconds: 45,
+          totalWords: 100,
+          averageWpm: 133.0,
+          pauseCount: 1,
+          paceConsistencyScore: 90.0,
+        ),
+        telemetryPoints: const [
+          TelemetryPoint(secondOffset: 1, instantWpm: 135.0),
+        ],
+      );
+
+      // Syncing an update for an existing profile must not cascade-delete its sessions.
+      await db.upsertSyncedProfiles([
+        active.copyWith(title: 'Capstone Updated'),
+      ]);
+      final preserved = await db.getSessionsForProfile(active.id);
+      expect(preserved.length, 1);
+      expect(preserved.first.id, 'local_sess_1');
+      expect((await db.getTelemetryForSession('local_sess_1')).length, 1);
+
+      // Syncing sessions whose profile_id is missing locally must not throw FK 787.
+      await db.upsertSyncedSessionsAndTelemetry(
+        sessions: [
+          RehearsalSession(
+            id: 'orphaned_remote_sess',
+            profileId: 'deleted_remote_profile_id',
+            startTimestamp: 1700000002000,
+            actualDurationSeconds: 30,
+            totalWords: 70,
+            averageWpm: 140.0,
+            pauseCount: 0,
+            paceConsistencyScore: 88.0,
+          ),
+          RehearsalSession(
+            id: 'valid_remote_sess',
+            profileId: active.id,
+            startTimestamp: 1700000003000,
+            actualDurationSeconds: 40,
+            totalWords: 95,
+            averageWpm: 142.0,
+            pauseCount: 1,
+            paceConsistencyScore: 91.0,
+          ),
+        ],
+        telemetryBySession: {
+          'orphaned_remote_sess': const [
+            TelemetryPoint(
+              sessionId: 'orphaned_remote_sess',
+              secondOffset: 1,
+              instantWpm: 140.0,
+            ),
+          ],
+          'valid_remote_sess': const [
+            TelemetryPoint(
+              sessionId: 'valid_remote_sess',
+              secondOffset: 1,
+              instantWpm: 142.0,
+            ),
+          ],
+        },
+      );
+
+      final allAfterSync = await db.getSessionsForProfile(active.id);
+      expect(
+        allAfterSync.map((s) => s.id),
+        containsAll(['local_sess_1', 'valid_remote_sess']),
+      );
+      expect(
+        await db.getSessionsForProfile('deleted_remote_profile_id'),
+        isEmpty,
+      );
+      expect(
+        (await db.getTelemetryForSession('valid_remote_sess')).length,
+        1,
+      );
+    });
   });
 
   group('Sherpa Streaming TelemetryCalculator', () {

@@ -113,8 +113,21 @@ class SyncService {
       final tableName = row['table_name'] as String;
       final recordId = row['record_id'] as String;
 
-      if (tableName == DbTables.speechProfiles ||
-          tableName == DbTables.rehearsalSessions) {
+      if (tableName == DbTables.speechProfiles) {
+        await client
+            .from(tableName)
+            .update({'deleted_at': deletedAt, 'updated_at': deletedAt})
+            .eq('user_id', userId)
+            .eq('id', recordId);
+        // Cascade soft-delete to remote sessions so future pulls do not fetch
+        // orphaned sessions for a deleted profile.
+        await client
+            .from(DbTables.rehearsalSessions)
+            .update({'deleted_at': deletedAt, 'updated_at': deletedAt})
+            .eq('user_id', userId)
+            .eq('profile_id', recordId)
+            .isFilter('deleted_at', null);
+      } else if (tableName == DbTables.rehearsalSessions) {
         await client
             .from(tableName)
             .update({'deleted_at': deletedAt, 'updated_at': deletedAt})
@@ -298,6 +311,8 @@ class SyncService {
     }
 
     await db.upsertSyncedProfiles(profiles);
+    final localProfileIds =
+        (await db.getAllProfiles()).map((p) => p.id).toSet();
 
     final sessionRows = await client
         .from(DbTables.rehearsalSessions)
@@ -305,10 +320,10 @@ class SyncService {
         .eq('user_id', userId)
         .isFilter('deleted_at', null);
 
-    final sessions = (sessionRows as List<dynamic>).map((raw) {
-      final row = Map<String, Object?>.from(raw as Map);
-      return RehearsalSession.fromMap(row);
-    }).toList();
+    final sessions = (sessionRows as List<dynamic>)
+        .map((raw) => RehearsalSession.fromMap(Map<String, Object?>.from(raw as Map)))
+        .where((s) => localProfileIds.contains(s.profileId))
+        .toList();
 
     if (sessions.isEmpty) return;
 
