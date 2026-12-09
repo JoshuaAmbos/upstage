@@ -380,29 +380,14 @@ void main() {
     expect(passAvatar.avatar, UserAvatar.preset(AppAssets.userAvatars[2]));
   });
 
-  testWidgets('SessionDetailSheet shows transcript speaker badge and Rehearsal Card summary',
+  testWidgets('SessionDetailSheet shows transcript speaker badge without Rehearsal Card dialog',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    String? clipboardText;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        final args = Map<String, dynamic>.from(call.arguments as Map);
-        clipboardText = args['text'] as String?;
-      }
-      return null;
-    });
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-    });
-
     final db = await _openTestDb();
     addTearDown(db.close);
-    AppPrefsCache.showTranscriptInSessions = true;
     await PrefsSyncStore.applyRemote(
       avatar: UserAvatar.preset(AppAssets.userAvatars[4]),
     );
@@ -437,20 +422,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    expect(find.text('PACING TIMELINE'), findsOneWidget);
+    await tester.tap(find.byKey(SessionDetailSheet.notesTranscriptTabKey));
+    await tester.pump();
+
     expect(
       find.byKey(SessionDetailSheet.transcriptSpeakerBadgeKey),
       findsOneWidget,
     );
-
-    await tester.tap(find.byKey(SessionDetailSheet.shareSummaryButtonKey));
-    await tester.pumpAndSettle();
-    expect(find.text('Rehearsal Card'), findsOneWidget);
-    expect(find.text('UPSTAGE'), findsOneWidget);
-
-    await tester.tap(find.text('Copy Text'));
-    await tester.pump();
-    expect(clipboardText, contains('Upstage Rehearsal Summary'));
-    expect(clipboardText, contains('140 WPM'));
+    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
   });
 
   testWidgets('PresetEditorSheet does not expose Speech Profile badge and saves cleanly',

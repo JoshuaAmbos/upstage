@@ -16,8 +16,6 @@ class AppPrefsKeys {
   static const String legacyActiveProfileId = 'upstage_active_profile_id';
   static const String prefsSyncPending = 'upstage_prefs_sync_pending';
   static const String scheduledAutoSync = 'upstage_scheduled_auto_sync';
-  static const String showTranscriptInSessions =
-      'upstage_show_transcript_in_sessions';
   static const String isPro = 'upstage_is_pro';
   static const String avatarType = 'upstage_avatar_type';
   static const String avatarAssetPath = 'upstage_avatar_asset_path';
@@ -33,7 +31,6 @@ class AppPrefsCache {
   static String? activePresetId;
   static bool prefsSyncPending = false;
   static bool scheduledAutoSync = true;
-  static bool showTranscriptInSessions = false;
   static bool isPro = false;
   static UserAvatar userAvatar = UserAvatar.none;
 
@@ -101,8 +98,6 @@ class AppPrefsCache {
           prefs.getBool(AppPrefsKeys.prefsSyncPending) ?? false;
       scheduledAutoSync =
           prefs.getBool(AppPrefsKeys.scheduledAutoSync) ?? true;
-      showTranscriptInSessions =
-          prefs.getBool(AppPrefsKeys.showTranscriptInSessions) ?? false;
       isPro = prefs.getBool(AppPrefsKeys.isPro) ?? false;
       userAvatar = _avatarFromPrefs(prefs);
       final rawTheme = prefs.getString(AppPrefsKeys.themeMode);
@@ -124,7 +119,6 @@ class AppPrefsCache {
     activePresetId = null;
     prefsSyncPending = false;
     scheduledAutoSync = true;
-    showTranscriptInSessions = false;
     isPro = false;
     userAvatar = UserAvatar.none;
     PrefsSyncStore.resetMutationVersionForTesting();
@@ -612,39 +606,3 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
     } catch (_) {}
   }
 }
-
-
-final showTranscriptInSessionsProvider =
-    NotifierProvider<ShowTranscriptInSessionsNotifier, bool>(
-  ShowTranscriptInSessionsNotifier.new,
-);
-
-class ShowTranscriptInSessionsNotifier extends Notifier<bool> {
-  @override
-  bool build() {
-    _loadPersisted();
-    return AppPrefsCache.showTranscriptInSessions;
-  }
-
-  Future<void> _loadPersisted() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getBool(AppPrefsKeys.showTranscriptInSessions);
-      if (saved == null) return;
-      AppPrefsCache.showTranscriptInSessions = saved;
-      if (state != saved) {
-        state = saved;
-      }
-    } catch (_) {}
-  }
-
-  Future<void> setEnabled(bool enabled) async {
-    AppPrefsCache.showTranscriptInSessions = enabled;
-    state = enabled;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(AppPrefsKeys.showTranscriptInSessions, enabled);
-    } catch (_) {}
-  }
-}
-

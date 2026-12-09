@@ -13,8 +13,6 @@ import '../../../core/widgets/supabase_auth_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   static const Key darkStageHudSwitchKey = Key('settings_dark_stage_hud_switch');
-  static const Key showTranscriptSwitchKey =
-      Key('settings_show_transcript_switch');
   static const Key freePlanOptionKey = Key('settings_free_plan_option');
   static const Key proPlanOptionKey = Key('settings_pro_plan_option');
   static const Key previewPaywallButtonKey =
@@ -197,8 +195,6 @@ class _SettingsScreenBody extends ConsumerWidget {
     final isPro = ref.watch(isProProvider);
     final currentTheme = ref.watch(themeModeProvider);
     final darkStageHud = ref.watch(darkStageHudModeProvider);
-    final showTranscriptInSessions =
-        ref.watch(showTranscriptInSessionsProvider);
     final supabaseClient = ref.watch(supabaseClientProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isSyncing = ref.watch(isSyncingProvider);
@@ -346,37 +342,6 @@ class _SettingsScreenBody extends ConsumerWidget {
                       }
                       ref
                           .read(darkStageHudModeProvider.notifier)
-                          .setEnabled(enabled);
-                    },
-                  ),
-                  const _SettingsCardDivider(),
-                  SwitchListTile.adaptive(
-                    key: SettingsScreen.showTranscriptSwitchKey,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    value: showTranscriptInSessions,
-                    activeTrackColor: colors.brandPrimary,
-                    title: Text(
-                      'Show Session Transcript',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textHeading,
-                      ),
-                    ),
-                    subtitle: Text(
-                      'Display recognized speech text in saved sessions',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                    onChanged: (enabled) {
-                      HapticFeedback.selectionClick();
-                      ref
-                          .read(showTranscriptInSessionsProvider.notifier)
                           .setEnabled(enabled);
                     },
                   ),

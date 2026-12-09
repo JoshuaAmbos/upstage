@@ -11,6 +11,7 @@ import 'package:cce106_upstage/features/hud/presentation/controllers/telemetry_e
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/widgets/tachometer_painter.dart';
 import 'package:cce106_upstage/features/presets/presentation/providers/preset_providers.dart';
+import 'package:cce106_upstage/features/sessions/presentation/widgets/session_detail_sheet.dart';
 import 'package:cce106_upstage/features/settings/presentation/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -546,7 +547,7 @@ void main() {
   });
 
   testWidgets(
-      'SessionDetailSheet edits reflectionNotes after session ends and respects Show Session Transcript toggle',
+      'SessionDetailSheet edits reflectionNotes after session ends and toggles hidden transcript on tap',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -606,14 +607,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Open session detail sheet: transcript is hidden by default (toggle OFF).
+    // Open session detail sheet: Analysis opens first, then switch to Notes & Transcript.
     await tester.tap(find.text('135'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
+    expect(find.text('PACING TIMELINE'), findsOneWidget);
+    expect(find.text('COACHING TAKEAWAYS'), findsOneWidget);
+    await tester.tap(find.byKey(SessionDetailSheet.notesTranscriptTabKey));
+    await tester.pump();
+
     expect(find.text('REFLECTION NOTES'), findsOneWidget);
     expect(find.text('Initial reflection note'), findsOneWidget);
-    expect(find.text('TRANSCRIPT'), findsNothing);
+    expect(find.text('TRANSCRIPT'), findsOneWidget);
+    expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
 
     // Edit reflectionNotes after session ends.
     await tester.enterText(
@@ -626,36 +634,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.byIcon(Icons.close_rounded));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    // Verify Settings toggle defaults to OFF, then enable it.
-    await tester.tap(find.byKey(HomeScreen.settingsButtonKey));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    final switchTile = tester.widget<SwitchListTile>(
-      find.byKey(SettingsScreen.showTranscriptSwitchKey),
+    // Tap to reveal transcript, verify text, then tap to hide again.
+    await tester.ensureVisible(
+      find.byKey(SessionDetailSheet.transcriptToggleKey),
     );
-    expect(switchTile.value, isFalse);
-
-    await tester.ensureVisible(find.byKey(SettingsScreen.showTranscriptSwitchKey));
-    await tester.tap(find.byKey(SettingsScreen.showTranscriptSwitchKey));
+    await tester.tap(find.byKey(SessionDetailSheet.transcriptToggleKey));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    // Re-open session detail sheet: updated notes & transcript are both visible.
-    await tester.tap(find.text('135'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.text('Updated reflection note'), findsOneWidget);
-    expect(find.text('TRANSCRIPT'), findsOneWidget);
     final transcriptWidget = tester.widget<SelectableText>(
       find.byType(SelectableText),
     );
@@ -663,5 +648,39 @@ void main() {
       transcriptWidget.data,
       'We are excited to present our capstone defense today',
     );
+
+    await tester.ensureVisible(
+      find.byKey(SessionDetailSheet.transcriptToggleKey),
+    );
+    await tester.tap(find.byKey(SessionDetailSheet.transcriptToggleKey));
+    await tester.pump();
+    expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Verify Show Session Transcript setting is no longer in Settings.
+    await tester.tap(find.byKey(HomeScreen.settingsButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Show Session Transcript'), findsNothing);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Re-open session detail sheet: updated notes persisted and transcript starts hidden again.
+    await tester.tap(find.text('135'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('PACING TIMELINE'), findsOneWidget);
+    await tester.tap(find.byKey(SessionDetailSheet.notesTranscriptTabKey));
+    await tester.pump();
+
+    expect(find.text('Updated reflection note'), findsOneWidget);
+    expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
   });
 }

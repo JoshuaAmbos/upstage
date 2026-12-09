@@ -43,7 +43,6 @@ void main() {
     SharedPreferences.setMockInitialValues({
       AppPrefsKeys.speakerName: 'Josh',
       AppPrefsKeys.onboardingCompleted: true,
-      AppPrefsKeys.showTranscriptInSessions: true,
     });
   });
 
@@ -147,7 +146,6 @@ void main() {
 
     final db = await _openTestDb();
     addTearDown(db.close);
-    AppPrefsCache.showTranscriptInSessions = true;
 
     final preset = SpeechPreset.defaultCapstone();
     final session = RehearsalSession(
@@ -179,6 +177,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    // Defaults to Analysis tab with metrics, timeline, and coaching takeaways.
+    expect(find.byKey(SessionDetailSheet.analysisTabKey), findsOneWidget);
+    expect(find.byKey(SessionDetailSheet.notesTranscriptTabKey), findsOneWidget);
+    expect(find.text('PACING TIMELINE'), findsOneWidget);
+    expect(find.text('REFLECTION NOTES'), findsNothing);
+
+    // Switch to Notes & Transcript tab.
+    await tester.tap(find.byKey(SessionDetailSheet.notesTranscriptTabKey));
+    await tester.pump();
+
     // Reflection signifier shows 'Tap to add' and switches to 'Editing' when tapped.
     expect(find.text('Tap to add'), findsOneWidget);
     await tester.ensureVisible(
@@ -188,7 +196,15 @@ void main() {
     await tester.pump();
     expect(find.text('Editing'), findsOneWidget);
 
-    // Transcript upper-right copy button copies text and confirms visually.
+    // Transcript starts hidden and reveals on tap, then copy button copies text.
+    expect(find.text('Transcript hidden • Tap to show'), findsOneWidget);
+    expect(find.byKey(SessionDetailSheet.copyTranscriptButtonKey), findsNothing);
+    await tester.ensureVisible(
+      find.byKey(SessionDetailSheet.transcriptToggleKey),
+    );
+    await tester.tap(find.byKey(SessionDetailSheet.transcriptToggleKey));
+    await tester.pump();
+
     await tester.ensureVisible(
       find.byKey(SessionDetailSheet.copyTranscriptButtonKey),
     );

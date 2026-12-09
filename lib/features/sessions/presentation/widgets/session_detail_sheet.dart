@@ -1,20 +1,14 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import '../../../../core/models/user_avatar.dart';
 import '../../../../core/providers/app_preferences_provider.dart';
 import '../../../../core/theme/hud_colors.dart';
-import '../../../../core/widgets/pacing_spectrum_bar.dart';
 import '../../../../core/widgets/speaker_avatar.dart';
 import '../../../presets/domain/speech_preset.dart';
 import '../../domain/rehearsal_session.dart';
 import '../../domain/session_coaching_analyzer.dart';
+import '../../domain/telemetry_point.dart';
 import '../providers/session_providers.dart';
 import 'coaching_takeaways_card.dart';
 import 'pacing_timeline_card.dart';
@@ -36,15 +30,20 @@ Future<void> showSessionDetailSheet({
   );
 }
 
+enum _SessionDetailTab { analysis, notesAndTranscript }
+
 class SessionDetailSheet extends ConsumerStatefulWidget {
+  static const Key analysisTabKey = Key('session_detail_analysis_tab');
+  static const Key notesTranscriptTabKey =
+      Key('session_detail_notes_transcript_tab');
   static const Key reflectionNotesFieldKey =
       Key('session_detail_reflection_notes_field');
   static const Key reflectionEditChipKey =
       Key('session_detail_reflection_edit_chip');
   static const Key copyTranscriptButtonKey =
       Key('session_detail_copy_transcript_button');
-  static const Key shareSummaryButtonKey =
-      Key('session_detail_share_summary_button');
+  static const Key transcriptToggleKey =
+      Key('session_detail_transcript_toggle');
   static const Key transcriptSpeakerBadgeKey =
       Key('session_detail_transcript_speaker_badge');
 
@@ -64,8 +63,10 @@ class SessionDetailSheet extends ConsumerStatefulWidget {
 class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
   late final TextEditingController _notesController;
   final FocusNode _notesFocusNode = FocusNode();
+  _SessionDetailTab _selectedTab = _SessionDetailTab.analysis;
   bool _isSaving = false;
   bool _isNotesFocused = false;
+  bool _isTranscriptVisible = false;
   bool _copiedTranscript = false;
   Timer? _copiedResetTimer;
   late String _savedNotes;
@@ -90,6 +91,15 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
     _notesFocusNode.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  void _selectTab(_SessionDetailTab tab) {
+    if (_selectedTab == tab) return;
+    HapticFeedback.selectionClick();
+    if (tab == _SessionDetailTab.analysis) {
+      _notesFocusNode.unfocus();
+    }
+    setState(() => _selectedTab = tab);
   }
 
   Future<void> _copyTranscript(String transcript) async {
@@ -138,28 +148,14 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
     }
   }
 
-  Future<void> _openSummaryCard({
-    required UserAvatar userAvatar,
-    required String speakerName,
-    required String speakerInitial,
-  }) {
+  void _toggleTranscript() {
     HapticFeedback.selectionClick();
-    return showDialog<void>(
-      context: context,
-      builder: (_) => _SessionSummaryCardDialog(
-        session: widget.session,
-        preset: widget.preset,
-        userAvatar: userAvatar,
-        speakerName: speakerName,
-        speakerInitial: speakerInitial,
-      ),
-    );
+    setState(() => _isTranscriptVisible = !_isTranscriptVisible);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final showTranscript = ref.watch(showTranscriptInSessionsProvider);
     final userAvatar = ref.watch(userAvatarProvider);
     final rawName = ref.watch(speakerNameProvider).value?.trim() ?? '';
     final speakerName = rawName.isNotEmpty ? rawName : 'Speaker';
@@ -182,7 +178,7 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,20 +220,6 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                         ),
                       ),
                       IconButton(
-                        key: SessionDetailSheet.shareSummaryButtonKey,
-                        icon: Icon(
-                          Icons.ios_share_rounded,
-                          size: 20,
-                          color: colors.textMuted,
-                        ),
-                        onPressed: () => _openSummaryCard(
-                          userAvatar: userAvatar,
-                          speakerName: speakerName,
-                          speakerInitial: speakerInitial,
-                        ),
-                        tooltip: 'Summary Card',
-                      ),
-                      IconButton(
                         icon: Icon(Icons.close_rounded, color: colors.textMuted),
                         onPressed: () => Navigator.of(context).pop(),
                         tooltip: 'Close',
@@ -245,348 +227,371 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                     ],
                   ),
                   const SizedBox(height: 16),
+                  _SessionDetailTabBar(
+                    selectedTab: _selectedTab,
+                    onSelect: _selectTab,
+                  ),
                 ],
               ),
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(24, 0, 24, 24 + bottomInset),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceLevel2,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _MetricItem(
-                        label: 'DURATION',
-                        value: widget.session.formattedDuration,
+                padding: EdgeInsets.fromLTRB(24, 2, 24, 24 + bottomInset),
+                child: _selectedTab == _SessionDetailTab.analysis
+                    ? _buildAnalysisTab(context, telemetryAsync)
+                    : _buildNotesAndTranscriptTab(
+                        context: context,
+                        transcript: transcript,
+                        speakerName: speakerName,
+                        speakerInitial: speakerInitial,
+                        userAvatar: userAvatar,
                       ),
-                    ),
-                    Expanded(
-                      child: _MetricItem(
-                        label: 'AVG PACE',
-                        value: '${widget.session.averageWpm.round()} WPM',
-                      ),
-                    ),
-                    Expanded(
-                      child: _MetricItem(
-                        label: 'IN ZONE',
-                        value:
-                            '${widget.session.paceConsistencyScore.round()}%',
-                      ),
-                    ),
-                    Expanded(
-                      child: _MetricItem(
-                        label: 'PAUSES',
-                        value: '${widget.session.pauseCount}',
-                      ),
-                    ),
-                  ],
-                ),
               ),
-              const SizedBox(height: 20),
-              Text(
-                'PACING TIMELINE',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.9,
-                  color: colors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 8),
-              telemetryAsync.when(
-                loading: () => Container(
-                  height: 148,
-                  alignment: Alignment.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAnalysisTab(
+    BuildContext context,
+    AsyncValue<List<TelemetryPoint>> telemetryAsync,
+  ) {
+    final colors = context.colors;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _MetricGrid(session: widget.session),
+        const SizedBox(height: 22),
+        const _SectionLabel('PACING TIMELINE'),
+        const SizedBox(height: 10),
+        telemetryAsync.when(
+          loading: () => Container(
+            height: 148,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.surfaceLevel2,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.inputBorder),
+            ),
+            child: const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+          error: (_, _) => Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.surfaceLevel2,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.inputBorder),
+            ),
+            child: Text(
+              'Unable to load pacing timeline.',
+              style: TextStyle(fontSize: 13, color: colors.textMuted),
+            ),
+          ),
+          data: (points) => PacingTimelineCard(
+            points: points,
+            preset: widget.preset,
+            durationSeconds: widget.session.actualDurationSeconds,
+          ),
+        ),
+        const SizedBox(height: 22),
+        const _SectionLabel('COACHING TAKEAWAYS'),
+        const SizedBox(height: 10),
+        CoachingTakeawaysCard(
+          report: SessionCoachingAnalyzer.analyze(
+            session: widget.session,
+            preset: widget.preset,
+            points: telemetryAsync.value ?? const [],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotesAndTranscriptTab({
+    required BuildContext context,
+    required String transcript,
+    required String speakerName,
+    required String speakerInitial,
+    required dynamic userAvatar,
+  }) {
+    final colors = context.colors;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: _SectionLabel('REFLECTION NOTES'),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: _isNotesFocused
+                  ? colors.brandPrimary.withValues(alpha: 0.14)
+                  : colors.surfaceLevel2,
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                key: SessionDetailSheet.reflectionEditChipKey,
+                borderRadius: BorderRadius.circular(999),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _notesFocusNode.requestFocus();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceLevel2,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: colors.inputBorder),
-                  ),
-                  child: const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-                error: (_, _) => Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceLevel2,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: colors.inputBorder),
-                  ),
-                  child: Text(
-                    'Unable to load pacing timeline.',
-                    style: TextStyle(fontSize: 13, color: colors.textMuted),
-                  ),
-                ),
-                data: (points) => PacingTimelineCard(
-                  points: points,
-                  preset: widget.preset,
-                  durationSeconds: widget.session.actualDurationSeconds,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'COACHING TAKEAWAYS',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.9,
-                  color: colors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 8),
-              CoachingTakeawaysCard(
-                report: SessionCoachingAnalyzer.analyze(
-                  session: widget.session,
-                  preset: widget.preset,
-                  points: telemetryAsync.value ?? const [],
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'REFLECTION NOTES',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.9,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Material(
-                    color: _isNotesFocused
-                        ? colors.brandPrimary.withValues(alpha: 0.14)
-                        : colors.surfaceLevel2,
                     borderRadius: BorderRadius.circular(999),
-                    child: InkWell(
-                      key: SessionDetailSheet.reflectionEditChipKey,
+                    border: Border.all(
+                      color: _isNotesFocused
+                          ? colors.brandPrimary.withValues(alpha: 0.5)
+                          : colors.inputBorder,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 12.5,
+                        color: _isNotesFocused
+                            ? colors.brandPrimary
+                            : colors.textSecondary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _isNotesFocused
+                            ? 'Editing'
+                            : (_notesController.text.trim().isEmpty
+                                ? 'Tap to add'
+                                : 'Tap to edit'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _isNotesFocused
+                              ? colors.brandPrimary
+                              : colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          key: SessionDetailSheet.reflectionNotesFieldKey,
+          controller: _notesController,
+          focusNode: _notesFocusNode,
+          maxLines: 5,
+          minLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          style: TextStyle(fontSize: 14, color: colors.textPrimary),
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Tap here to add notes about this rehearsal...',
+            hintStyle: TextStyle(
+              color: colors.textMuted.withValues(alpha: 0.75),
+            ),
+            filled: true,
+            fillColor: colors.surfaceLevel0,
+            contentPadding: const EdgeInsets.all(14),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: colors.inputBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(
+                color: colors.brandPrimary.withValues(alpha: 0.35),
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(
+                color: colors.brandPrimary,
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ElevatedButton(
+            onPressed: _isSaving ||
+                    _notesController.text.trim() == _savedNotes.trim()
+                ? null
+                : _saveNotes,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.brandPrimary,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: 11,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: _isSaving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text(
+                    'Save Notes',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+          ),
+        ),
+        if (transcript.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              const _SectionLabel('TRANSCRIPT'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    key: SessionDetailSheet.transcriptSpeakerBadgeKey,
+                    padding: const EdgeInsets.fromLTRB(4, 3, 9, 3),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceLevel2,
                       borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _notesFocusNode.requestFocus();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
+                      border: Border.all(color: colors.inputBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SpeakerAvatar(
+                          avatar: userAvatar,
+                          fallbackInitial: speakerInitial,
+                          radius: 9,
+                          backgroundColor:
+                              colors.brandPrimary.withValues(alpha: 0.16),
+                          foregroundColor: colors.brandPrimary,
                         ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: _isNotesFocused
-                                ? colors.brandPrimary.withValues(alpha: 0.5)
-                                : colors.inputBorder,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.edit_rounded,
-                              size: 12.5,
-                              color: _isNotesFocused
-                                  ? colors.brandPrimary
-                                  : colors.textSecondary,
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            speakerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textSecondary,
                             ),
-                            const SizedBox(width: 5),
-                            Text(
-                              _isNotesFocused
-                                  ? 'Editing'
-                                  : (_notesController.text.trim().isEmpty
-                                      ? 'Tap to add'
-                                      : 'Tap to edit'),
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: _isNotesFocused
-                                    ? colors.brandPrimary
-                                    : colors.textSecondary,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: SessionDetailSheet.reflectionNotesFieldKey,
-                controller: _notesController,
-                focusNode: _notesFocusNode,
-                maxLines: 4,
-                minLines: 3,
-                textCapitalization: TextCapitalization.sentences,
-                style: TextStyle(fontSize: 14, color: colors.textPrimary),
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: 'Tap here to add notes about this rehearsal...',
-                  hintStyle: TextStyle(
-                    color: colors.textMuted.withValues(alpha: 0.75),
-                  ),
-                  filled: true,
-                  fillColor: colors.surfaceLevel0,
-                  contentPadding: const EdgeInsets.all(14),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(color: colors.inputBorder),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(
-                      color: colors.brandPrimary.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(
-                      color: colors.brandPrimary,
-                      width: 1.5,
+                      ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  onPressed: _isSaving ||
-                          _notesController.text.trim() == _savedNotes.trim()
-                      ? null
-                      : _saveNotes,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.brandPrimary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 11,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: _isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text(
-                          'Save Notes',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                ),
-              ),
-              if (showTranscript && transcript.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Text(
-                      'TRANSCRIPT',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.9,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Container(
-                          key: SessionDetailSheet.transcriptSpeakerBadgeKey,
-                          padding: const EdgeInsets.fromLTRB(4, 3, 9, 3),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceLevel2,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: colors.inputBorder),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SpeakerAvatar(
-                                avatar: userAvatar,
-                                fallbackInitial: speakerInitial,
-                                radius: 9,
-                                backgroundColor:
-                                    colors.brandPrimary.withValues(alpha: 0.16),
-                                foregroundColor: colors.brandPrimary,
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  speakerName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: colors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Container(
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (!_isTranscriptVisible)
+            Material(
+              color: colors.surfaceLevel2,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                key: SessionDetailSheet.transcriptToggleKey,
+                borderRadius: BorderRadius.circular(14),
+                onTap: _toggleTranscript,
+                child: Container(
                   width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceLevel2,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: colors.inputBorder),
                   ),
-                  child: Stack(
+                  child: Row(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 14, 48, 14),
-                        child: SelectableText(
-                          transcript,
+                      Icon(
+                        Icons.visibility_outlined,
+                        size: 18,
+                        color: colors.brandPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Transcript hidden • Tap to show',
                           style: TextStyle(
                             fontSize: 13.5,
-                            height: 1.5,
-                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w500,
+                            color: colors.textSecondary,
                           ),
                         ),
                       ),
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: Tooltip(
-                          message:
-                              _copiedTranscript ? 'Copied' : 'Copy transcript',
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 18,
+                        color: colors.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: colors.surfaceLevel2,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.inputBorder),
+              ),
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 84, 14),
+                    child: SelectableText(
+                      transcript,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.5,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message: _copiedTranscript
+                              ? 'Copied'
+                              : 'Copy transcript',
                           child: Material(
-                            color: colors.surfaceLevel1.withValues(alpha: 0.92),
+                            color:
+                                colors.surfaceLevel1.withValues(alpha: 0.92),
                             borderRadius: BorderRadius.circular(10),
                             child: InkWell(
                               key: SessionDetailSheet.copyTranscriptButtonKey,
@@ -616,387 +621,288 @@ class _SessionDetailSheetState extends ConsumerState<SessionDetailSheet> {
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ],
-  ),
-),
-);
-}
-}
-
-class _MetricItem extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _MetricItem({
-    required this.label,
-    required this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: colors.textMuted,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: colors.textHeading,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SessionSummaryCardDialog extends StatefulWidget {
-  final RehearsalSession session;
-  final SpeechPreset preset;
-  final UserAvatar userAvatar;
-  final String speakerName;
-  final String speakerInitial;
-
-  const _SessionSummaryCardDialog({
-    required this.session,
-    required this.preset,
-    required this.userAvatar,
-    required this.speakerName,
-    required this.speakerInitial,
-  });
-
-  @override
-  State<_SessionSummaryCardDialog> createState() =>
-      _SessionSummaryCardDialogState();
-}
-
-class _SessionSummaryCardDialogState extends State<_SessionSummaryCardDialog> {
-  final GlobalKey _cardBoundaryKey = GlobalKey();
-  bool _isSavingImage = false;
-
-  String _formattedTextSummary() {
-    return [
-      'Upstage Rehearsal Summary',
-      'Speaker: ${widget.speakerName}',
-      'Preset: ${widget.preset.title}',
-      'Date: ${widget.session.startLabel}',
-      'Duration: ${widget.session.formattedDuration} | Avg Pace: ${widget.session.averageWpm.round()} WPM | In Zone: ${widget.session.paceConsistencyScore.round()}% | Pauses: ${widget.session.pauseCount}',
-    ].join('\n');
-  }
-
-  Future<void> _copyTextSummary() async {
-    await Clipboard.setData(ClipboardData(text: _formattedTextSummary()));
-    HapticFeedback.selectionClick();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Rehearsal summary copied to clipboard.'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
-  Future<void> _saveCardImage() async {
-    if (_isSavingImage) return;
-    setState(() => _isSavingImage = true);
-    try {
-      final boundary = _cardBoundaryKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        setState(() => _isSavingImage = false);
-        return;
-      }
-      final image = await boundary.toImage(pixelRatio: 3.0);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        if (mounted) setState(() => _isSavingImage = false);
-        return;
-      }
-
-      final docsDir = await getApplicationDocumentsDirectory();
-      final cardsDir = Directory(p.join(docsDir.path, 'rehearsal_cards'));
-      if (!await cardsDir.exists()) {
-        await cardsDir.create(recursive: true);
-      }
-      final outFile = File(
-        p.join(cardsDir.path, 'upstage_${widget.session.id}.png'),
-      );
-      await outFile.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
-
-      if (!mounted) return;
-      setState(() => _isSavingImage = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Summary card image saved.'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isSavingImage = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to save summary card image right now.'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return Dialog(
-      backgroundColor: colors.surfaceLevel1,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Rehearsal Card',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: colors.textHeading,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(Icons.close_rounded, color: colors.textMuted),
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            RepaintBoundary(
-              key: _cardBoundaryKey,
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.brandPrimary,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        SpeakerAvatar(
-                          avatar: widget.userAvatar,
-                          fallbackInitial: widget.speakerInitial,
-                          radius: 22,
-                          backgroundColor: Colors.white.withValues(alpha: 0.2),
-                          foregroundColor: Colors.white,
-                          borderColor: Colors.white.withValues(alpha: 0.45),
-                          borderWidth: 1.5,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.speakerName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Hide transcript',
+                          child: Material(
+                            color:
+                                colors.surfaceLevel1.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              key: SessionDetailSheet.transcriptToggleKey,
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: _toggleTranscript,
+                              child: Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: colors.inputBorder,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.visibility_off_outlined,
+                                  size: 16,
+                                  color: colors.textSecondary,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                widget.preset.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: const Text(
-                            'UPSTAGE',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.8,
-                              color: Colors.white,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    PacingSpectrumBar(
-                      minWpm: widget.preset.minWpm,
-                      maxWpm: widget.preset.maxWpm,
-                      rushThreshold: widget.preset.rushThreshold,
-                      height: 6,
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _SummaryCardStat(
-                              label: 'DURATION',
-                              value: widget.session.formattedDuration,
-                            ),
-                          ),
-                          Expanded(
-                            child: _SummaryCardStat(
-                              label: 'AVG PACE',
-                              value: '${widget.session.averageWpm.round()} WPM',
-                            ),
-                          ),
-                          Expanded(
-                            child: _SummaryCardStat(
-                              label: 'IN ZONE',
-                              value:
-                                  '${widget.session.paceConsistencyScore.round()}%',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      widget.session.startLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _copyTextSummary,
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: const Text('Copy Text'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isSavingImage ? null : _saveCardImage,
-                    icon: _isSavingImage
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('Save Card'),
-                  ),
-                ),
-              ],
+        ],
+      ],
+    );
+  }
+}
+
+class _SessionDetailTabBar extends StatelessWidget {
+  final _SessionDetailTab selectedTab;
+  final ValueChanged<_SessionDetailTab> onSelect;
+
+  const _SessionDetailTabBar({
+    required this.selectedTab,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel2,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.inputBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SessionDetailTabButton(
+              key: SessionDetailSheet.analysisTabKey,
+              label: 'Analysis',
+              icon: Icons.insights_rounded,
+              selected: selectedTab == _SessionDetailTab.analysis,
+              onTap: () => onSelect(_SessionDetailTab.analysis),
             ),
-          ],
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _SessionDetailTabButton(
+              key: SessionDetailSheet.notesTranscriptTabKey,
+              label: 'Notes & Transcript',
+              icon: Icons.notes_rounded,
+              selected: selectedTab == _SessionDetailTab.notesAndTranscript,
+              onTap: () => onSelect(_SessionDetailTab.notesAndTranscript),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionDetailTabButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SessionDetailTabButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Material(
+      color: selected ? colors.surfaceLevel1 : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected
+                  ? colors.brandPrimary.withValues(alpha: 0.45)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: selected ? colors.brandPrimary : colors.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? colors.textHeading : colors.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _SummaryCardStat extends StatelessWidget {
-  final String label;
-  final String value;
+class _SectionLabel extends StatelessWidget {
+  final String text;
 
-  const _SummaryCardStat({
-    required this.label,
-    required this.value,
-  });
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.9,
+        color: colors.textMuted,
+      ),
+    );
+  }
+}
+
+class _MetricGrid extends StatelessWidget {
+  final RehearsalSession session;
+
+  const _MetricGrid({required this.session});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 9.5,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: Colors.white.withValues(alpha: 0.78),
-          ),
-        ),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              fontFeatures: [FontFeature.tabularFigures()],
+        Row(
+          children: [
+            Expanded(
+              child: _MetricTile(
+                label: 'DURATION',
+                value: session.formattedDuration,
+                icon: Icons.timer_outlined,
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _MetricTile(
+                label: 'AVG PACE',
+                value: '${session.averageWpm.round()} WPM',
+                icon: Icons.speed_rounded,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _MetricTile(
+                label: 'IN ZONE',
+                value: '${session.paceConsistencyScore.round()}%',
+                icon: Icons.track_changes_rounded,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _MetricTile(
+                label: 'PAUSES',
+                value: '${session.pauseCount}',
+                icon: Icons.pause_circle_outline_rounded,
+              ),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _MetricTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+
+  const _MetricTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel2,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.inputBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 13, color: colors.textMuted),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                    color: colors.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: colors.textHeading,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
