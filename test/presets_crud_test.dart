@@ -266,6 +266,30 @@ void main() {
     expect(find.text('Capstone Final'), findsNothing);
     expect(await db.getSessionsForPreset(seeded.id), isEmpty);
 
+    // Active preset uses left indicator bar instead of 'ACTIVE' badge and View All opens full sheet.
+    final activePreset = await db.getActivePreset();
+    expect(find.text('ACTIVE'), findsNothing);
+    expect(
+      find.byKey(ValueKey('preset_active_indicator_${activePreset.id}')),
+      findsOneWidget,
+    );
+    expect(find.byKey(PresetsScreen.viewAllPresetsButtonKey), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(PresetsScreen.viewAllPresetsButtonKey),
+    );
+    await tester.tap(find.byKey(PresetsScreen.viewAllPresetsButtonKey));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('All Presets'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('all_presets_preset_active_indicator_${activePreset.id}')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
     // Switch back to Home and verify Investor Demo is the active preset.
     await tester.tap(find.text('Home'));
     await tester.pump();

@@ -16,6 +16,7 @@ import 'widgets/preset_editor_sheet.dart';
 class PresetsScreen extends StatelessWidget {
   static const Key createPresetButtonKey = Key('presets_create_button');
   static const Key settingsButtonKey = Key('presets_settings_button');
+  static const Key viewAllPresetsButtonKey = Key('presets_view_all_button');
 
   const PresetsScreen({super.key});
 
@@ -175,6 +176,48 @@ class _PresetsScreenBody extends ConsumerWidget {
     }
   }
 
+  void _openAllPresetsSheet(BuildContext context) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _AllPresetsSheet(
+        onActivate: (ref, preset) {
+          if (preset.isActive) return;
+          HapticFeedback.selectionClick();
+          ref.read(activePresetProvider.notifier).setActivePreset(preset.id);
+        },
+        onEdit: (sheetContext, preset) => _openEditSheet(sheetContext, preset),
+        onDuplicate: (sheetContext, ref, preset, isAtFreeLimit) =>
+            _duplicatePreset(
+          sheetContext,
+          ref,
+          preset,
+          isAtFreeLimit: isAtFreeLimit,
+        ),
+        onDelete: (sheetContext, ref, preset, sessionCount) =>
+            _confirmAndDeletePreset(
+          context: sheetContext,
+          ref: ref,
+          preset: preset,
+          sessionCount: sessionCount,
+        ),
+      ),
+    );
+  }
+
+  List<SpeechPreset> _recentVisiblePresets(List<SpeechPreset> presets) {
+    if (presets.length <= 5) return presets;
+    final activeIdx = presets.indexWhere((p) => p.isActive);
+    final top = presets.take(5).toList();
+    if (activeIdx >= 5) {
+      top[4] = presets[activeIdx];
+    }
+    return top;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
@@ -320,19 +363,42 @@ class _PresetsScreenBody extends ConsumerWidget {
                             ),
                           ),
                         ),
+                        if (isAtFreeLimit) ...[
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () => showPaywallSheet(
+                              context,
+                              feature: ProFeature.unlimitedPresets,
+                            ),
+                            child: const ProBadge(
+                              label: 'GO PRO',
+                              showIcon: true,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                  if (isAtFreeLimit) ...[
+                  if (presets.isNotEmpty) ...[
                     const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: () => showPaywallSheet(
-                        context,
-                        feature: ProFeature.unlimitedPresets,
+                    TextButton(
+                      key: PresetsScreen.viewAllPresetsButtonKey,
+                      onPressed: () => _openAllPresetsSheet(context),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const ProBadge(
-                        label: 'GO PRO',
-                        showIcon: true,
+                      child: const Text(
+                        'View All',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.brandPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -349,7 +415,7 @@ class _PresetsScreenBody extends ConsumerWidget {
                   context: context,
                   ref: ref,
                   colors: colors,
-                  presets: presets,
+                  presets: _recentVisiblePresets(presets),
                   sessionCounts: sessionCounts,
                   canDeletePresets: canDeletePresets,
                   isAtFreeLimit: isAtFreeLimit,
@@ -514,44 +580,28 @@ class _PresetsScreenBody extends ConsumerWidget {
     required bool canDeletePresets,
     required bool isAtFreeLimit,
   }) {
-    return Material(
-      color: colors.surfaceLevel1,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (int i = 0; i < presets.length; i++) ...[
-            _SavedPresetRow(
-              preset: presets[i],
-              canDelete: canDeletePresets,
-              onActivate: () {
-                if (presets[i].isActive) return;
-                HapticFeedback.selectionClick();
-                ref
-                    .read(activePresetProvider.notifier)
-                    .setActivePreset(presets[i].id);
-              },
-              onEdit: () => _openEditSheet(context, presets[i]),
-              onDuplicate: () => _duplicatePreset(
-                context,
-                ref,
-                presets[i],
-                isAtFreeLimit: isAtFreeLimit,
-              ),
-              onDelete: () => _confirmAndDeletePreset(
-                context: context,
-                ref: ref,
-                preset: presets[i],
-                sessionCount: sessionCounts[presets[i].id] ?? 0,
-              ),
-            ),
-            if (i < presets.length - 1)
-              Container(
-                height: 1,
-                color: colors.surfaceLevel0,
-              ),
-          ],
-        ],
+    return _SavedPresetsCardList(
+      presets: presets,
+      sessionCounts: sessionCounts,
+      canDeletePresets: canDeletePresets,
+      isAtFreeLimit: isAtFreeLimit,
+      onActivate: (preset) {
+        if (preset.isActive) return;
+        HapticFeedback.selectionClick();
+        ref.read(activePresetProvider.notifier).setActivePreset(preset.id);
+      },
+      onEdit: (preset) => _openEditSheet(context, preset),
+      onDuplicate: (preset) => _duplicatePreset(
+        context,
+        ref,
+        preset,
+        isAtFreeLimit: isAtFreeLimit,
+      ),
+      onDelete: (preset, count) => _confirmAndDeletePreset(
+        context: context,
+        ref: ref,
+        preset: preset,
+        sessionCount: count,
       ),
     );
   }
@@ -647,17 +697,23 @@ class _CalibrationColumn extends StatelessWidget {
   }
 }
 
-class _SavedPresetRow extends StatelessWidget {
-  final SpeechPreset preset;
-  final bool canDelete;
-  final VoidCallback onActivate;
-  final VoidCallback onEdit;
-  final VoidCallback onDuplicate;
-  final VoidCallback onDelete;
+class _SavedPresetsCardList extends StatelessWidget {
+  final List<SpeechPreset> presets;
+  final Map<String, int> sessionCounts;
+  final bool canDeletePresets;
+  final bool isAtFreeLimit;
+  final String rowKeyPrefix;
+  final ValueChanged<SpeechPreset> onActivate;
+  final ValueChanged<SpeechPreset> onEdit;
+  final ValueChanged<SpeechPreset> onDuplicate;
+  final void Function(SpeechPreset preset, int sessionCount) onDelete;
 
-  const _SavedPresetRow({
-    required this.preset,
-    required this.canDelete,
+  const _SavedPresetsCardList({
+    required this.presets,
+    required this.sessionCounts,
+    required this.canDeletePresets,
+    required this.isAtFreeLimit,
+    this.rowKeyPrefix = '',
     required this.onActivate,
     required this.onEdit,
     required this.onDuplicate,
@@ -669,7 +725,60 @@ class _SavedPresetRow extends StatelessWidget {
     final colors = context.colors;
 
     return Material(
-      key: ValueKey('preset_card_${preset.id}'),
+      color: colors.surfaceLevel1,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < presets.length; i++) ...[
+            _SavedPresetRow(
+              preset: presets[i],
+              canDelete: canDeletePresets,
+              keyPrefix: rowKeyPrefix,
+              onActivate: () => onActivate(presets[i]),
+              onEdit: () => onEdit(presets[i]),
+              onDuplicate: () => onDuplicate(presets[i]),
+              onDelete: () =>
+                  onDelete(presets[i], sessionCounts[presets[i].id] ?? 0),
+            ),
+            if (i < presets.length - 1)
+              Container(
+                height: 1,
+                color: colors.surfaceLevel0,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SavedPresetRow extends StatelessWidget {
+  final SpeechPreset preset;
+  final bool canDelete;
+  final String keyPrefix;
+  final VoidCallback onActivate;
+  final VoidCallback onEdit;
+  final VoidCallback onDuplicate;
+  final VoidCallback onDelete;
+
+  const _SavedPresetRow({
+    required this.preset,
+    required this.canDelete,
+    this.keyPrefix = '',
+    required this.onActivate,
+    required this.onEdit,
+    required this.onDuplicate,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Material(
+      key: ValueKey('${keyPrefix}preset_card_${preset.id}'),
       color: Colors.transparent,
       child: InkWell(
         onTap: onActivate,
@@ -677,47 +786,33 @@ class _SavedPresetRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 13, 6, 13),
           child: Row(
             children: [
+              Container(
+                key: preset.isActive
+                    ? ValueKey('${keyPrefix}preset_active_indicator_${preset.id}')
+                    : null,
+                width: 3,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: preset.isActive
+                      ? colors.brandPrimary
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            preset.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textHeading,
-                            ),
-                          ),
-                        ),
-                        if (preset.isActive) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.brandPrimary.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              'ACTIVE',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.6,
-                                color: colors.brandPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                    Text(
+                      preset.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textHeading,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -735,7 +830,7 @@ class _SavedPresetRow extends StatelessWidget {
                 ),
               ),
               PopupMenuButton<String>(
-                key: ValueKey('preset_menu_${preset.id}'),
+                key: ValueKey('${keyPrefix}preset_menu_${preset.id}'),
                 tooltip: 'Preset actions',
                 color: colors.surfaceLevel1,
                 icon: Icon(
@@ -778,6 +873,174 @@ class _SavedPresetRow extends StatelessWidget {
                       ),
                     ),
                 ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AllPresetsSheet extends ConsumerWidget {
+  final void Function(WidgetRef ref, SpeechPreset preset) onActivate;
+  final Future<void> Function(BuildContext context, SpeechPreset preset) onEdit;
+  final Future<void> Function(
+    BuildContext context,
+    WidgetRef ref,
+    SpeechPreset preset,
+    bool isAtFreeLimit,
+  ) onDuplicate;
+  final Future<void> Function(
+    BuildContext context,
+    WidgetRef ref,
+    SpeechPreset preset,
+    int sessionCount,
+  ) onDelete;
+
+  const _AllPresetsSheet({
+    required this.onActivate,
+    required this.onEdit,
+    required this.onDuplicate,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final isPro = ref.watch(isProProvider);
+    final presets =
+        ref.watch(presetsListProvider).value ?? const <SpeechPreset>[];
+    final sessionCounts =
+        ref.watch(presetSessionCountsProvider).value ?? const <String, int>{};
+    final bool canDeletePresets = presets.length > 1;
+    final bool isAtFreeLimit =
+        !isPro && presets.length >= PlanLimits.maxFreePresets;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceLevel0,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: colors.surfaceLevel2)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: colors.surfaceLevel2,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'All Presets',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: -0.3,
+                                  color: colors.textHeading,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${presets.length} ${presets.length == 1 ? 'preset' : 'presets'} saved',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.textMuted,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (isAtFreeLimit) ...[
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () => showPaywallSheet(
+                              context,
+                              feature: ProFeature.unlimitedPresets,
+                            ),
+                            child: const ProBadge(
+                              label: 'GO PRO',
+                              showIcon: true,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: Material(
+                            color: colors.surfaceLevel1,
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                              tooltip: 'Close',
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                Icons.close_rounded,
+                                size: 20,
+                                color: colors.textPrimary,
+                              ),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: _SavedPresetsCardList(
+                    presets: presets,
+                    sessionCounts: sessionCounts,
+                    canDeletePresets: canDeletePresets,
+                    isAtFreeLimit: isAtFreeLimit,
+                    rowKeyPrefix: 'all_presets_',
+                    onActivate: (preset) => onActivate(ref, preset),
+                    onEdit: (preset) => onEdit(context, preset),
+                    onDuplicate: (preset) => onDuplicate(
+                      context,
+                      ref,
+                      preset,
+                      isAtFreeLimit,
+                    ),
+                    onDelete: (preset, count) =>
+                        onDelete(context, ref, preset, count),
+                  ),
+                ),
               ),
             ],
           ),
