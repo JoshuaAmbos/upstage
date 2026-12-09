@@ -38,9 +38,33 @@ class SyncService {
 
   final Ref _ref;
   Future<bool>? _inFlightSync;
+  Future<void>? _authTransition;
+  bool _resyncRequested = false;
+  bool _isInSyncBody = false;
   String? lastError;
 
   SyncService(this._ref);
+
+  /// Runs [action] exclusively with respect to sync cycles so account
+  /// sign-in/reset completes before any auth-triggered sync pushes or pulls.
+  Future<T> runAuthTransition<T>(Future<T> Function() action) async {
+    final existingSync = _inFlightSync;
+    if (existingSync != null) {
+      try {
+        await existingSync;
+      } catch (_) {}
+    }
+    final completer = Completer<void>();
+    _authTransition = completer.future;
+    try {
+      return await action();
+    } finally {
+      if (identical(_authTransition, completer.future)) {
+        _authTransition = null;
+      }
+      completer.complete();
+    }
+  }
 
   /// Triggers a background sync without blocking the caller.
   void scheduleSync() {
@@ -49,12 +73,18 @@ class SyncService {
 
   /// Pushes pending local changes (deletes, profiles, sessions + telemetry)
   /// to Supabase, then pulls remote records for the signed-in user.
-  /// If a sync is already running, awaits the in-flight sync instead of failing.
+  /// If a sync is already running, awaits the in-flight sync and schedules a
+  /// follow-up pass if sync execution has already started.
   Future<bool> syncAll() {
     final existing = _inFlightSync;
-    if (existing != null) return existing;
+    if (existing != null) {
+      if (_isInSyncBody) {
+        _resyncRequested = true;
+      }
+      return existing;
+    }
 
-    final future = _runSync();
+    final future = _runSyncLoop();
     _inFlightSync = future;
     future.whenComplete(() {
       if (identical(_inFlightSync, future)) {
@@ -64,7 +94,23 @@ class SyncService {
     return future;
   }
 
+  Future<bool> _runSyncLoop() async {
+    var ok = true;
+    do {
+      _resyncRequested = false;
+      ok = await _runSync();
+    } while (_resyncRequested);
+    return ok;
+  }
+
   Future<bool> _runSync() async {
+    final transition = _authTransition;
+    if (transition != null) {
+      try {
+        await transition;
+      } catch (_) {}
+    }
+
     final client = _ref.read(syncSupabaseClientProvider);
     final user = client?.auth.currentUser;
     if (client == null || user == null) {
@@ -72,6 +118,7 @@ class SyncService {
       return false;
     }
 
+    _isInSyncBody = true;
     _ref.read(isSyncingProvider.notifier).setSyncing(true);
     lastError = null;
     try {
@@ -98,6 +145,7 @@ class SyncService {
       }
       return false;
     } finally {
+      _isInSyncBody = false;
       _ref.read(isSyncingProvider.notifier).setSyncing(false);
     }
   }
@@ -143,50 +191,24 @@ class SyncService {
     final pending = await db.getPendingProfiles();
     if (pending.isEmpty) return;
 
-    final storage = _ref.read(avatarStorageServiceProvider);
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    final List<Map<String, Object?>> payload = [];
-
-    for (var profile in pending) {
-      String? effectiveAvatarRef = profile.avatarRef;
-      final localPath = profile.localImagePath;
-      final needsUpload = localPath != null &&
-          localPath.isNotEmpty &&
-          (effectiveAvatarRef == null ||
-              !effectiveAvatarRef.startsWith('storage:'));
-      if (needsUpload) {
-        final bytes = await storage.readLocalBytes(localPath);
-        if (bytes != null) {
-          final remotePath =
-              '$userId/profile_${profile.id}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-          await client.storage.from(avatarStorageBucket).uploadBinary(
-                remotePath,
-                bytes,
-                fileOptions: const FileOptions(
-                  contentType: 'image/jpeg',
-                  upsert: true,
-                ),
-              );
-          effectiveAvatarRef = 'storage:$remotePath';
-          await db.updateProfileAvatarRef(profile.id, effectiveAvatarRef);
-        }
-      }
-
-      payload.add({
-        'user_id': userId,
-        'id': profile.id,
-        'title': profile.title,
-        'min_wpm': profile.minWpm,
-        'max_wpm': profile.maxWpm,
-        'rush_threshold': profile.rushThreshold,
-        'target_duration_seconds': profile.targetDurationSeconds,
-        'is_active': profile.isActive,
-        'created_at': profile.createdAt,
-        'avatar_ref': effectiveAvatarRef,
-        'updated_at': nowIso,
-        'deleted_at': null,
-      });
-    }
+    final payload = pending
+        .map(
+          (p) => {
+            'user_id': userId,
+            'id': p.id,
+            'title': p.title,
+            'min_wpm': p.minWpm,
+            'max_wpm': p.maxWpm,
+            'rush_threshold': p.rushThreshold,
+            'target_duration_seconds': p.targetDurationSeconds,
+            'is_active': p.isActive,
+            'created_at': p.createdAt,
+            'updated_at': nowIso,
+            'deleted_at': null,
+          },
+        )
+        .toList();
 
     await client
         .from(DbTables.speechProfiles)
@@ -261,54 +283,19 @@ class SyncService {
         .eq('user_id', userId)
         .isFilter('deleted_at', null);
 
-    final storage = _ref.read(avatarStorageServiceProvider);
-    final List<SpeechProfile> profiles = [];
-    for (final raw in profileRows as List<dynamic>) {
+    final profiles = (profileRows as List<dynamic>).map((raw) {
       final row = Map<String, Object?>.from(raw as Map);
-      final id = row['id'] as String;
-      final remoteAvatarRef = row['avatar_ref'] as String?;
-      final existing = await db.getProfileById(id);
-      String? localImagePath = existing?.localImagePath;
-
-      if (remoteAvatarRef != null && remoteAvatarRef.startsWith('storage:')) {
-        final remotePath = remoteAvatarRef.substring('storage:'.length);
-        final alreadyCached = existing?.avatarRef == remoteAvatarRef &&
-            localImagePath != null &&
-            File(localImagePath).existsSync();
-        if (!alreadyCached) {
-          try {
-            final bytes = await client.storage
-                .from(avatarStorageBucket)
-                .download(remotePath);
-            localImagePath = await storage.saveAvatarBytes(
-              bytes,
-              previousLocalPath: localImagePath,
-            );
-          } catch (e) {
-            if (kDebugMode) {
-              debugPrint('SyncService profile avatar download failed: $e');
-            }
-          }
-        }
-      } else {
-        localImagePath = null;
-      }
-
-      profiles.add(
-        SpeechProfile(
-          id: id,
-          title: row['title'] as String,
-          minWpm: (row['min_wpm'] as num).toInt(),
-          maxWpm: (row['max_wpm'] as num).toInt(),
-          rushThreshold: (row['rush_threshold'] as num).toInt(),
-          targetDurationSeconds: (row['target_duration_seconds'] as num).toInt(),
-          isActive: (row['is_active'] as bool?) ?? false,
-          createdAt: (row['created_at'] as num).toInt(),
-          avatarRef: remoteAvatarRef,
-          localImagePath: localImagePath,
-        ),
+      return SpeechProfile(
+        id: row['id'] as String,
+        title: row['title'] as String,
+        minWpm: (row['min_wpm'] as num).toInt(),
+        maxWpm: (row['max_wpm'] as num).toInt(),
+        rushThreshold: (row['rush_threshold'] as num).toInt(),
+        targetDurationSeconds: (row['target_duration_seconds'] as num).toInt(),
+        isActive: (row['is_active'] as bool?) ?? false,
+        createdAt: (row['created_at'] as num).toInt(),
       );
-    }
+    }).toList();
 
     await db.upsertSyncedProfiles(profiles);
     final localProfileIds =
@@ -358,7 +345,13 @@ class SyncService {
   Future<void> _pushPreferences(SupabaseClient client, String userId) async {
     if (!await PrefsSyncStore.isPending()) return;
 
-    await _uploadPendingCustomAvatar(client, userId);
+    final pushVersion = PrefsSyncStore.mutationVersion;
+    final uploaded = await _uploadPendingCustomAvatar(
+      client,
+      userId,
+      pushVersion,
+    );
+    if (!uploaded || PrefsSyncStore.mutationVersion != pushVersion) return;
 
     final snapshot = await PrefsSyncStore.snapshot();
     await client.from('user_preferences').upsert({
@@ -366,19 +359,28 @@ class SyncService {
       ...snapshot,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
-    await PrefsSyncStore.setPending(false);
+    if (PrefsSyncStore.mutationVersion == pushVersion) {
+      await PrefsSyncStore.setPending(false);
+    }
   }
 
-  Future<void> _uploadPendingCustomAvatar(
+  Future<bool> _uploadPendingCustomAvatar(
     SupabaseClient client,
     String userId,
+    int pushVersion,
   ) async {
     final avatar = _ref.read(userAvatarProvider);
-    if (!avatar.needsRemoteUpload) return;
+    final hasRemoteForCurrentUser = avatar.remoteStoragePath != null &&
+        avatar.remoteStoragePath!.startsWith('$userId/');
+    final needsUpload = avatar.isCustom &&
+        avatar.localFilePath != null &&
+        avatar.localFilePath!.isNotEmpty &&
+        !hasRemoteForCurrentUser;
+    if (!needsUpload) return true;
 
     final storage = _ref.read(avatarStorageServiceProvider);
     final bytes = await storage.readLocalBytes(avatar.localFilePath);
-    if (bytes == null) return;
+    if (bytes == null) return true;
 
     final remotePath =
         '$userId/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -391,14 +393,21 @@ class SyncService {
           ),
         );
 
+    if (PrefsSyncStore.mutationVersion != pushVersion ||
+        _ref.read(userAvatarProvider) != avatar) {
+      return false;
+    }
+
     await _ref.read(userAvatarProvider.notifier).markRemoteSynced(
           localFilePath: avatar.localFilePath!,
           remoteStoragePath: remotePath,
         );
+    return true;
   }
 
   Future<void> _pullPreferences(SupabaseClient client, String userId) async {
     if (await PrefsSyncStore.isPending()) return;
+    final pullVersion = PrefsSyncStore.mutationVersion;
 
     final row = await client
         .from('user_preferences')
@@ -406,12 +415,20 @@ class SyncService {
         .eq('user_id', userId)
         .maybeSingle();
     if (row == null) return;
+    if (PrefsSyncStore.mutationVersion != pullVersion ||
+        await PrefsSyncStore.isPending()) {
+      return;
+    }
 
     final activeProfileId = row['active_profile_id'] as String?;
     final remoteAvatar = await _resolveRemoteAvatar(
       client,
       row['avatar_ref'] as String?,
     );
+    if (PrefsSyncStore.mutationVersion != pullVersion ||
+        await PrefsSyncStore.isPending()) {
+      return;
+    }
 
     await PrefsSyncStore.applyRemote(
       speakerName: row['speaker_name'] as String?,
@@ -429,10 +446,17 @@ class SyncService {
     SupabaseClient client,
     String? rawAvatarRef,
   ) async {
-    if (rawAvatarRef == null) return null;
-    final parsed = UserAvatar.fromSyncString(rawAvatarRef);
     final current = _ref.read(userAvatarProvider);
     final storage = _ref.read(avatarStorageServiceProvider);
+
+    if (rawAvatarRef == null) {
+      if (current.localFilePath != null) {
+        await storage.deleteLocalAvatar(current.localFilePath);
+      }
+      return UserAvatar.none;
+    }
+
+    final parsed = UserAvatar.fromSyncString(rawAvatarRef);
 
     if (parsed.isCustom && parsed.remoteStoragePath != null) {
       final remotePath = parsed.remoteStoragePath!;

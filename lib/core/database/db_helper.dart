@@ -475,26 +475,6 @@ class DbHelper {
     return rows.map(SpeechProfile.fromMap).toList();
   }
 
-  Future<void> updateProfileAvatarRef(
-    String profileId,
-    String? avatarRef,
-  ) async {
-    final db = await _getDb();
-    if (db == null) {
-      final existing = _fallback.getProfileById(profileId);
-      if (existing != null) {
-        _fallback.saveProfile(existing.copyWith(avatarRef: avatarRef));
-      }
-      return;
-    }
-    await db.update(
-      DbTables.speechProfiles,
-      {'avatar_ref': avatarRef},
-      where: 'id = ?',
-      whereArgs: [profileId],
-    );
-  }
-
   Future<void> markProfilesSynced(List<String> ids) async {
     if (ids.isEmpty) return;
     final db = await _getDb();

@@ -2,11 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/models/target_profile.dart';
-import '../../../../core/models/user_avatar.dart';
 import '../../../../core/theme/hud_colors.dart';
 import '../../../../core/widgets/pacing_spectrum_bar.dart';
-import '../../../../core/widgets/speaker_avatar.dart';
-import '../../../me/presentation/widgets/avatar_picker_sheet.dart';
 import '../../domain/speech_profile.dart';
 import '../providers/profile_providers.dart';
 
@@ -47,7 +44,6 @@ class ProfileEditorSheet extends ConsumerStatefulWidget {
   static const Key durationFieldKey = Key('profile_editor_duration_field');
   static const Key durationToggleKey = Key('profile_editor_duration_toggle');
   static const Key setActiveSwitchKey = Key('profile_editor_set_active_switch');
-  static const Key badgePickerButtonKey = Key('profile_editor_badge_button');
   static const Key submitButtonKey = Key('profile_editor_submit_button');
 
   static const List<_QuickFillPreset> _quickFillPresets = [
@@ -104,7 +100,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
 
   late bool _hasTargetDuration;
   late bool _setAsActive;
-  late UserAvatar _draftAvatar;
   bool _hasAttemptedSave = false;
   bool _isSaving = false;
 
@@ -112,7 +107,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
   void initState() {
     super.initState();
     final initial = widget.initialProfile;
-    _draftAvatar = initial?.resolvedAvatar ?? UserAvatar.none;
     _hasTargetDuration = initial == null || !initial.isOpenEnded;
     _titleController = TextEditingController(text: initial?.title ?? '');
     _minWpmController = TextEditingController(
@@ -300,10 +294,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
           maxWpm: maxWpm,
           rushThreshold: rushThreshold,
           targetDurationSeconds: durationMinutes * 60,
-          avatarRef: _draftAvatar.isNone ? null : _draftAvatar.toSyncString(),
-          localImagePath:
-              _draftAvatar.isCustom ? _draftAvatar.localFilePath : null,
-          clearAvatar: _draftAvatar.isNone,
         );
         saved = await notifier.updateProfile(
           updatedDraft,
@@ -319,9 +309,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
             durationMinutes: durationMinutes,
           ),
           setActive: _setAsActive,
-          avatarRef: _draftAvatar.isNone ? null : _draftAvatar.toSyncString(),
-          localImagePath:
-              _draftAvatar.isCustom ? _draftAvatar.localFilePath : null,
         );
       }
 
@@ -454,8 +441,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  _buildProfileBadgePicker(colors),
-                  const SizedBox(height: 14),
                   _EditorLabeledField(
                     label: 'Profile Title',
                     child: TextFormField(
@@ -665,112 +650,6 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet> {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openBadgePicker() async {
-    HapticFeedback.selectionClick();
-    final titleText = _titleController.text.trim();
-    final initialChar = titleText.isNotEmpty
-        ? titleText.characters.first.toUpperCase()
-        : 'P';
-    await showAvatarPickerSheet(
-      context,
-      fallbackInitial: initialChar,
-      initialAvatar: _draftAvatar,
-      title: 'Profile Badge',
-      subtitle: 'Pick a preset icon or upload a slide/topic cover image.',
-      emptySubtitle: 'No badge selected',
-      selectedSubtitle: 'Shown on your saved profile card',
-      onAvatarChanged: (next) async {
-        if (mounted) {
-          setState(() => _draftAvatar = next);
-        }
-      },
-    );
-  }
-
-  Widget _buildProfileBadgePicker(UpstageColors colors) {
-    return Material(
-      color: colors.surfaceLevel2,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        key: ProfileEditorSheet.badgePickerButtonKey,
-        borderRadius: BorderRadius.circular(14),
-        onTap: _openBadgePicker,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              _draftAvatar.isNone
-                  ? Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceLevel1,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: colors.inputBorder),
-                      ),
-                      child: Icon(
-                        Icons.add_photo_alternate_rounded,
-                        size: 19,
-                        color: colors.brandPrimary,
-                      ),
-                    )
-                  : SpeakerAvatar(
-                      avatar: _draftAvatar,
-                      fallbackInitial: 'P',
-                      radius: 20,
-                      borderColor: colors.brandPrimary,
-                      borderWidth: 1.5,
-                    ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Profile Badge',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textHeading,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      _draftAvatar.isNone
-                          ? 'Optional avatar or slide cover'
-                          : _draftAvatar.displayLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                _draftAvatar.isNone ? 'Choose' : 'Change',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: colors.brandPrimary,
-                ),
-              ),
-              const SizedBox(width: 2),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: colors.textMuted,
-              ),
-            ],
           ),
         ),
       ),

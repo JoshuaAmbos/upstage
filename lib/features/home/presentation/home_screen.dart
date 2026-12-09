@@ -1408,21 +1408,6 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                           padding: const EdgeInsets.all(14),
                           child: Row(
                             children: [
-                              if (!profile.resolvedAvatar.isNone) ...[
-                                SpeakerAvatar(
-                                  avatar: profile.resolvedAvatar,
-                                  fallbackInitial: profile.title.isNotEmpty
-                                      ? profile.title.characters.first
-                                          .toUpperCase()
-                                      : 'P',
-                                  radius: 18,
-                                  borderColor: isSelected
-                                      ? AppColors.brandPrimary
-                                      : colors.inputBorder,
-                                  borderWidth: isSelected ? 1.5 : 1,
-                                ),
-                                const SizedBox(width: 12),
-                              ],
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

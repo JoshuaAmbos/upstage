@@ -6,9 +6,13 @@ import 'package:cce106_upstage/core/database/tables.dart';
 import 'package:cce106_upstage/core/models/target_profile.dart';
 import 'package:cce106_upstage/core/models/user_avatar.dart';
 import 'package:cce106_upstage/core/providers/app_preferences_provider.dart';
+import 'package:cce106_upstage/core/providers/auth_provider.dart';
+import 'package:cce106_upstage/core/services/auth_provider_bridge.dart';
 import 'package:cce106_upstage/core/services/avatar_storage_service.dart';
+import 'package:cce106_upstage/core/services/sync_service.dart';
 import 'package:cce106_upstage/core/theme/app_theme.dart';
 import 'package:cce106_upstage/core/widgets/speaker_avatar.dart';
+import 'package:cce106_upstage/core/widgets/supabase_auth_dialog.dart';
 import 'package:cce106_upstage/features/home/presentation/home_screen.dart';
 import 'package:cce106_upstage/features/hud/presentation/hud_screen.dart';
 import 'package:cce106_upstage/features/me/presentation/me_screen.dart';
@@ -28,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 // 1x1 transparent PNG bytes.
 final Uint8List _samplePngBytes = base64Decode(
@@ -448,7 +453,7 @@ void main() {
     expect(clipboardText, contains('140 WPM'));
   });
 
-  testWidgets('ProfileEditorSheet saves per-profile badge to SQLite v4 and shows on ProfilesScreen',
+  testWidgets('ProfileEditorSheet does not expose Speech Profile badge and saves cleanly',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -474,37 +479,470 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
+    expect(find.text('Profile Badge'), findsNothing);
+
     await tester.enterText(
       find.byKey(ProfileEditorSheet.titleFieldKey),
       'Board Pitch',
     );
-    await tester.tap(find.byKey(ProfileEditorSheet.badgePickerButtonKey));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Profile Badge'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('avatar_preset_6')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.ensureVisible(find.byKey(AvatarPickerSheet.doneButtonKey));
-    await tester.tap(find.byKey(AvatarPickerSheet.doneButtonKey));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
     await tester.ensureVisible(find.byKey(ProfileEditorSheet.submitButtonKey));
     await tester.tap(find.byKey(ProfileEditorSheet.submitButtonKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
     final profiles = await db.getAllProfiles();
-    final created = profiles.firstWhere((p) => p.title == 'Board Pitch');
-    expect(
-      created.avatarRef,
-      'preset:assets/user_avatars/vibrent_6.png',
+    expect(profiles.any((p) => p.title == 'Board Pitch'), isTrue);
+  });
+
+  test('UserAvatarNotifier schedules sync on preset, custom, and clear updates',
+      () async {
+    final tempDir = Directory.systemTemp.createTempSync('upstage_avatar_sync_');
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    final storage = _SyncTestAvatarStorageService(tempDir);
+    late _RecordingSyncService recordingSync;
+
+    final container = ProviderContainer(
+      overrides: [
+        avatarStorageServiceProvider.overrideWithValue(storage),
+        syncServiceProvider.overrideWith((ref) {
+          recordingSync = _RecordingSyncService(ref);
+          return recordingSync;
+        }),
+      ],
     );
+    addTearDown(container.dispose);
+
+    final notifier = container.read(userAvatarProvider.notifier);
+
+    await notifier.setPresetAvatar(AppAssets.userAvatars[0]);
+    expect(recordingSync.scheduleSyncCalls, 1);
+    expect(await PrefsSyncStore.isPending(), isTrue);
+
+    await notifier.setCustomAvatarBytes(_samplePngBytes);
+    expect(recordingSync.scheduleSyncCalls, 2);
+    expect(container.read(userAvatarProvider).isCustom, isTrue);
+
+    await notifier.clearAvatar();
+    expect(recordingSync.scheduleSyncCalls, 3);
+    expect(container.read(userAvatarProvider), UserAvatar.none);
+  });
+
+  test('ActiveProfileNotifier.build hydrates activeProfileId without dirtying prefsSyncPending',
+      () async {
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    final container = ProviderContainer(
+      overrides: [dbHelperProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+
+    final active = await container.read(activeProfileProvider.future);
+    expect(AppPrefsCache.activeProfileId, active.id);
+    expect(await PrefsSyncStore.isPending(), isFalse);
+  });
+
+  test('AuthController.resetLocalDataIfUserChanged clears user avatar and deletes local file',
+      () async {
+    final tempDir = Directory.systemTemp.createTempSync('upstage_avatar_reset_');
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    final storage = _SyncTestAvatarStorageService(tempDir);
+    final db = await _openTestDb();
+    addTearDown(db.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        dbHelperProvider.overrideWithValue(db),
+        avatarStorageServiceProvider.overrideWithValue(storage),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container
+        .read(userAvatarProvider.notifier)
+        .setCustomAvatarBytes(_samplePngBytes);
+    final localPath = container.read(userAvatarProvider).localFilePath!;
+    expect(File(localPath).existsSync(), isTrue);
+
+    await container
+        .read(authControllerProvider)
+        .resetLocalDataIfUserChanged('guest_1', 'linked_2');
+
+    expect(container.read(userAvatarProvider), UserAvatar.none);
+    expect(AppPrefsCache.userAvatar, UserAvatar.none);
+    expect(await PrefsSyncStore.isPending(), isFalse);
+    expect(File(localPath).existsSync(), isFalse);
+  });
+
+  testWidgets('Linking email triggers syncAll after linkEmailAndPassword succeeds',
+      (WidgetTester tester) async {
+    late _LinkingFakeAuthController fakeAuth;
+    late _RecordingSyncService recordingSync;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith((ref) {
+            fakeAuth = _LinkingFakeAuthController(ref);
+            return fakeAuth;
+          }),
+          syncServiceProvider.overrideWith((ref) {
+            recordingSync = _RecordingSyncService(ref);
+            return recordingSync;
+          }),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => ElevatedButton(
+                onPressed: () =>
+                    showSupabaseAuthDialog(context, ref, isLinking: true),
+                child: const Text('Link Account'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Link Account'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(SupabaseAuthKeys.emailFieldKey),
+      'speaker@example.com',
+    );
+    await tester.enterText(
+      find.byKey(SupabaseAuthKeys.passwordFieldKey),
+      'secret123',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(2),
+      'secret123',
+    );
+    await tester.tap(find.byKey(SupabaseAuthKeys.submitButtonKey));
+    await tester.pumpAndSettle();
+
+    expect(fakeAuth.linkedEmail, 'speaker@example.com');
+    expect(recordingSync.syncAllCalls, 1);
+  });
+
+  test('SyncService syncs guest custom avatar and pulls linked remote avatar without overwriting',
+      () async {
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+
+    final tempDir = Directory.systemTemp.createTempSync('upstage_sync_http_');
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    final remoteStorage = <String, Uint8List>{};
+    final remotePrefsByUser = <String, Map<String, dynamic>>{};
+    final remoteProfilesByUser = <String, List<Map<String, dynamic>>>{};
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+
+    server.listen((HttpRequest req) async {
+      final path = req.uri.path;
+      final bodyBytes = await req.fold<List<int>>([], (a, b) => a..addAll(b));
+      final bodyStr = utf8.decode(bodyBytes, allowMalformed: true);
+
+      if (path.startsWith('/rest/v1/speech_profiles')) {
+        final userId = req.uri.queryParameters['user_id']?.replaceFirst('eq.', '');
+        if (req.method == 'GET') {
+          final rows = remoteProfilesByUser[userId] ?? const [];
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode(rows));
+        } else {
+          final decoded = jsonDecode(bodyStr) as List<dynamic>;
+          for (final item in decoded) {
+            final row = Map<String, dynamic>.from(item as Map);
+            final uid = row['user_id'] as String;
+            final list = remoteProfilesByUser.putIfAbsent(uid, () => []);
+            list.removeWhere((e) => e['id'] == row['id']);
+            list.add(row);
+          }
+          req.response
+            ..statusCode = 201
+            ..headers.contentType = ContentType.json
+            ..write('[]');
+        }
+      } else if (path.startsWith('/rest/v1/rehearsal_sessions')) {
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write('[]');
+      } else if (path.startsWith('/rest/v1/user_preferences')) {
+        if (req.method == 'GET') {
+          final userId =
+              req.uri.queryParameters['user_id']?.replaceFirst('eq.', '');
+          final row = remotePrefsByUser[userId];
+          if (req.headers.value('accept')?.contains('vnd.pgrst.object') ??
+              false) {
+            if (row == null) {
+              req.response
+                ..statusCode = 406
+                ..headers.contentType = ContentType.json
+                ..write('{"code":"PGRST116","message":"0 rows"}');
+            } else {
+              req.response
+                ..statusCode = 200
+                ..headers.contentType = ContentType.json
+                ..write(jsonEncode(row));
+            }
+          } else {
+            req.response
+              ..statusCode = 200
+              ..headers.contentType = ContentType.json
+              ..write(jsonEncode(row == null ? [] : [row]));
+          }
+        } else {
+          final decoded = jsonDecode(bodyStr);
+          final row = decoded is List
+              ? Map<String, dynamic>.from(decoded.first as Map)
+              : Map<String, dynamic>.from(decoded as Map);
+          remotePrefsByUser[row['user_id'] as String] = row;
+          req.response
+            ..statusCode = 201
+            ..headers.contentType = ContentType.json
+            ..write('[]');
+        }
+      } else if (path.startsWith('/storage/v1/object/user-avatars/')) {
+        final objectPath =
+            path.substring('/storage/v1/object/user-avatars/'.length);
+        if (req.method == 'POST' || req.method == 'PUT') {
+          final contentType = req.headers.contentType;
+          final boundary = contentType?.parameters['boundary'];
+          Uint8List stored = Uint8List.fromList(bodyBytes);
+          if (boundary != null) {
+            final fileHeaderPos = _indexOfBytes(
+              bodyBytes,
+              utf8.encode('filename='),
+            );
+            final headerEnd = fileHeaderPos >= 0
+                ? _indexOfBytes(bodyBytes, [13, 10, 13, 10], fileHeaderPos)
+                : -1;
+            final closing = utf8.encode('\r\n--$boundary');
+            final bodyEnd =
+                headerEnd >= 0 ? _indexOfBytes(bodyBytes, closing, headerEnd + 4) : -1;
+            if (headerEnd >= 0 && bodyEnd > headerEnd + 4) {
+              stored = Uint8List.fromList(bodyBytes.sublist(headerEnd + 4, bodyEnd));
+            }
+          }
+          remoteStorage[objectPath] = stored;
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'Key': 'user-avatars/$objectPath'}));
+        } else if (req.method == 'GET') {
+          final bytes = remoteStorage[objectPath];
+          if (bytes == null) {
+            req.response.statusCode = 404;
+          } else {
+            req.response
+              ..statusCode = 200
+              ..add(bytes);
+          }
+        } else {
+          req.response.statusCode = 200;
+        }
+      } else {
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write('{}');
+      }
+      await req.response.close();
+    });
+
+    String makeJwt(String sub, {required bool isAnonymous}) {
+      String b64(Map<String, dynamic> map) => base64Url
+          .encode(utf8.encode(jsonEncode(map)))
+          .replaceAll('=', '');
+      final header = b64({'alg': 'HS256', 'typ': 'JWT'});
+      final payload = b64({
+        'sub': sub,
+        'aud': 'authenticated',
+        'role': 'authenticated',
+        'is_anonymous': isAnonymous,
+        'exp': 1999999999,
+      });
+      return '$header.$payload.sig';
+    }
+
+    final baseUrl = 'http://127.0.0.1:${server.port}';
+    final guestClient = SupabaseClient(
+      baseUrl,
+      'anon-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    addTearDown(guestClient.dispose);
+    await guestClient.auth.recoverSession(
+      jsonEncode({
+        'access_token': makeJwt('guest-1', isAnonymous: true),
+        'refresh_token': 'rt-guest',
+        'expires_in': 3600,
+        'token_type': 'bearer',
+        'user': {
+          'id': 'guest-1',
+          'aud': 'authenticated',
+          'role': 'authenticated',
+          'is_anonymous': true,
+          'app_metadata': {},
+          'user_metadata': {},
+          'created_at': '2026-01-01T00:00:00Z',
+        },
+      }),
+    );
+
+    final db = await _openTestDb();
+    addTearDown(db.close);
+    final storage = _SyncTestAvatarStorageService(tempDir);
+
+    SupabaseClient activeClient = guestClient;
+    final container = ProviderContainer(
+      overrides: [
+        dbHelperProvider.overrideWithValue(db),
+        avatarStorageServiceProvider.overrideWithValue(storage),
+        syncSupabaseClientProvider.overrideWith((ref) => activeClient),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // 1. Guest sets a custom avatar and syncs -> uploads to user-avatars/guest-1/...
+    await container
+        .read(userAvatarProvider.notifier)
+        .setCustomAvatarBytes(_samplePngBytes);
+    final guestOk = await container.read(syncServiceProvider).syncAll();
+    expect(guestOk, isTrue);
+
+    final guestPrefs = remotePrefsByUser['guest-1'];
+    expect(guestPrefs, isNotNull);
+    final guestAvatarRef = guestPrefs!['avatar_ref'] as String?;
+    expect(guestAvatarRef, startsWith('storage:guest-1/'));
+    final uploadedKey = guestAvatarRef!.substring('storage:'.length);
+    expect(remoteStorage[uploadedKey], _samplePngBytes);
+    expect(await PrefsSyncStore.isPending(), isFalse);
+
+    // 2. Seed remote linked account with its own custom avatar, then switch user.
+    final linkedAvatarBytes = Uint8List.fromList([9, 8, 7, 6]);
+    remoteStorage['linked-9/avatar_remote.jpg'] = linkedAvatarBytes;
+    remotePrefsByUser['linked-9'] = {
+      'user_id': 'linked-9',
+      'speaker_name': 'Linked Speaker',
+      'theme_mode': 'dark',
+      'dark_stage_hud_mode': true,
+      'active_profile_id': SpeechProfile.defaultCapstoneId,
+      'avatar_ref': 'storage:linked-9/avatar_remote.jpg',
+    };
+
+    final linkedClient = SupabaseClient(
+      baseUrl,
+      'anon-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    addTearDown(linkedClient.dispose);
+    await linkedClient.auth.recoverSession(
+      jsonEncode({
+        'access_token': makeJwt('linked-9', isAnonymous: false),
+        'refresh_token': 'rt-linked',
+        'expires_in': 3600,
+        'token_type': 'bearer',
+        'user': {
+          'id': 'linked-9',
+          'email': 'linked@example.com',
+          'aud': 'authenticated',
+          'role': 'authenticated',
+          'is_anonymous': false,
+          'app_metadata': {},
+          'user_metadata': {},
+          'created_at': '2026-01-01T00:00:00Z',
+        },
+      }),
+    );
+
+    // Simulate switching account + hydrating activeProfileProvider before sync.
+    await container
+        .read(authControllerProvider)
+        .resetLocalDataIfUserChanged('guest-1', 'linked-9');
+    activeClient = linkedClient;
+    container.invalidate(syncSupabaseClientProvider);
+    await container.read(activeProfileProvider.future);
+    expect(await PrefsSyncStore.isPending(), isFalse);
+
+    final linkedOk = await container.read(syncServiceProvider).syncAll();
+    expect(linkedOk, isTrue);
+
+    // Remote linked avatar must be downloaded and not overwritten by guest prefs.
     expect(
-      created.resolvedAvatar,
-      UserAvatar.preset(AppAssets.userAvatars[5]),
+      remotePrefsByUser['linked-9']!['avatar_ref'],
+      'storage:linked-9/avatar_remote.jpg',
+    );
+    final syncedAvatar = container.read(userAvatarProvider);
+    expect(syncedAvatar.isCustom, isTrue);
+    expect(syncedAvatar.remoteStoragePath, 'linked-9/avatar_remote.jpg');
+    expect(
+      File(syncedAvatar.localFilePath!).readAsBytesSync(),
+      linkedAvatarBytes,
     );
   });
+}
+
+class _RecordingSyncService extends SyncService {
+  int scheduleSyncCalls = 0;
+  int syncAllCalls = 0;
+
+  _RecordingSyncService(super.ref);
+
+  @override
+  void scheduleSync() {
+    scheduleSyncCalls += 1;
+  }
+
+  @override
+  Future<bool> syncAll() async {
+    syncAllCalls += 1;
+    return true;
+  }
+}
+
+class _LinkingFakeAuthController extends AuthController {
+  String? linkedEmail;
+
+  _LinkingFakeAuthController(super.ref);
+
+  @override
+  Future<UserResponse> linkEmailAndPassword({
+    required String email,
+    required String password,
+  }) async {
+    linkedEmail = email.trim();
+    return UserResponse.fromJson({});
+  }
+}
+
+int _indexOfBytes(List<int> haystack, List<int> needle, [int start = 0]) {
+  for (int i = start; i <= haystack.length - needle.length; i++) {
+    bool match = true;
+    for (int j = 0; j < needle.length; j++) {
+      if (haystack[i + j] != needle[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return i;
+  }
+  return -1;
 }

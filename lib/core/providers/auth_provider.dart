@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/profiles/presentation/providers/profile_providers.dart';
 import '../../features/sessions/presentation/providers/session_providers.dart';
+import '../services/avatar_storage_service.dart';
+import '../services/sync_service.dart';
 import 'app_preferences_provider.dart';
 
 /// Provides the initialized [SupabaseClient], or `null` when Supabase has not
@@ -89,32 +91,78 @@ class AuthController {
     required String password,
   }) async {
     final client = _requireClient();
-    final previousUserId = client.auth.currentUser?.id;
-    final response = await client.auth.signInWithPassword(
-      email: email.trim(),
-      password: password,
+    return _ref.read(syncServiceProvider).runAuthTransition(() async {
+      final previousUserId = client.auth.currentUser?.id;
+      final response = await client.auth.signInWithPassword(
+        email: email.trim(),
+        password: password,
+      );
+      if (response.user != null && response.user!.id != previousUserId) {
+        await _resetLocalUserData();
+      }
+      return response;
+    });
+  }
+
+  /// Sends a password reset email with an in-app deep link callback so the user
+  /// can set a new password after returning to the app.
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    final client = _requireClient();
+    await client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: emailRedirectUrl,
     );
-    if (response.user != null && response.user!.id != previousUserId) {
-      await _resetLocalUserData();
+  }
+
+  /// Updates the current authenticated user's password (used after a
+  /// password recovery deep link opens the app).
+  Future<UserResponse> updatePassword({required String newPassword}) async {
+    final client = _requireClient();
+    return client.auth.updateUser(
+      UserAttributes(password: newPassword),
+    );
+  }
+
+  /// Clears local SQLite user data when switching from a different `user.id`
+  /// (e.g. from an anonymous guest session to a recovered account).
+  Future<void> resetLocalDataIfUserChanged(
+    String? previousUserId,
+    String? nextUserId,
+  ) async {
+    if (previousUserId != null &&
+        nextUserId != null &&
+        previousUserId != nextUserId) {
+      await _ref.read(syncServiceProvider).runAuthTransition(() async {
+        await _resetLocalUserData();
+      });
     }
-    return response;
   }
 
   /// Signs out of the current Supabase session and clears local user data.
   Future<void> signOut() async {
     final client = _client;
     if (client == null) return;
-    await client.auth.signOut();
-    await _resetLocalUserData();
+    await _ref.read(syncServiceProvider).runAuthTransition(() async {
+      await client.auth.signOut();
+      await _resetLocalUserData();
+    });
   }
 
   Future<void> _resetLocalUserData() async {
+    final previousAvatarPath = AppPrefsCache.userAvatar.localFilePath;
+    if (previousAvatarPath != null) {
+      await _ref
+          .read(avatarStorageServiceProvider)
+          .deleteLocalAvatar(previousAvatarPath);
+    }
     await _ref.read(dbHelperProvider).clearLocalUserData();
-    await PrefsSyncStore.setPending(false);
+    await PrefsSyncStore.clearUserOwnedPrefs();
     _ref.invalidate(profilesListProvider);
     _ref.invalidate(activeProfileProvider);
     _ref.invalidate(activeProfileSessionsProvider);
     _ref.invalidate(profileSessionCountsProvider);
+    _ref.invalidate(userAvatarProvider);
+    _ref.invalidate(speakerNameProvider);
   }
 
   SupabaseClient _requireClient() {

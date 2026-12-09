@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_avatar.dart';
 import '../services/avatar_storage_service.dart';
+import '../services/sync_service.dart';
 
 class AppPrefsKeys {
   static const String speakerName = 'upstage_speaker_name';
@@ -80,6 +81,7 @@ class AppPrefsCache {
     }
     if (markSyncPending) {
       prefsSyncPending = true;
+      PrefsSyncStore.bumpMutationVersion();
       await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
     }
   }
@@ -123,11 +125,42 @@ class AppPrefsCache {
     showTranscriptInSessions = false;
     isPro = false;
     userAvatar = UserAvatar.none;
+    PrefsSyncStore.resetMutationVersionForTesting();
   }
 }
 
 class PrefsSyncStore {
   const PrefsSyncStore._();
+
+  static int _mutationVersion = 0;
+
+  static int get mutationVersion => _mutationVersion;
+
+  static void bumpMutationVersion() {
+    _mutationVersion += 1;
+  }
+
+  static void resetMutationVersionForTesting() {
+    _mutationVersion = 0;
+  }
+
+  static Future<void> clearUserOwnedPrefs() async {
+    bumpMutationVersion();
+    AppPrefsCache.speakerName = null;
+    AppPrefsCache.activeProfileId = null;
+    AppPrefsCache.userAvatar = UserAvatar.none;
+    AppPrefsCache.prefsSyncPending = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(AppPrefsKeys.speakerName);
+      await prefs.remove(AppPrefsKeys.activeProfileId);
+      await prefs.remove(AppPrefsKeys.avatarType);
+      await prefs.remove(AppPrefsKeys.avatarAssetPath);
+      await prefs.remove(AppPrefsKeys.avatarLocalPath);
+      await prefs.remove(AppPrefsKeys.avatarRemotePath);
+      await prefs.setBool(AppPrefsKeys.prefsSyncPending, false);
+    } catch (_) {}
+  }
 
   static Future<bool> isPending() async {
     if (AppPrefsCache.prefsSyncPending) return true;
@@ -237,13 +270,22 @@ class ActiveProfileIdStore {
     }
   }
 
-  static Future<void> write(String profileId) async {
+  static Future<void> write(
+    String profileId, {
+    bool markSyncPending = true,
+  }) async {
+    final changed = AppPrefsCache.activeProfileId != profileId;
     AppPrefsCache.activeProfileId = profileId;
-    AppPrefsCache.prefsSyncPending = true;
+    if (markSyncPending && changed) {
+      AppPrefsCache.prefsSyncPending = true;
+      PrefsSyncStore.bumpMutationVersion();
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppPrefsKeys.activeProfileId, profileId);
-      await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
+      if (markSyncPending && changed) {
+        await prefs.setBool(AppPrefsKeys.prefsSyncPending, true);
+      }
     } catch (_) {}
   }
 }
@@ -297,6 +339,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
   Future<void> setThemeMode(ThemeMode mode) async {
     AppPrefsCache.themeMode = mode;
     AppPrefsCache.prefsSyncPending = true;
+    PrefsSyncStore.bumpMutationVersion();
     state = mode;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -338,6 +381,7 @@ class DarkStageHudModeNotifier extends Notifier<bool> {
   Future<void> setEnabled(bool enabled) async {
     AppPrefsCache.darkStageHudMode = enabled;
     AppPrefsCache.prefsSyncPending = true;
+    PrefsSyncStore.bumpMutationVersion();
     state = enabled;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -471,6 +515,7 @@ class SpeakerNameNotifier extends AsyncNotifier<String> {
     required bool markCompleted,
   }) async {
     AppPrefsCache.prefsSyncPending = true;
+    PrefsSyncStore.bumpMutationVersion();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppPrefsKeys.speakerName, trimmed);
@@ -486,6 +531,8 @@ final userAvatarProvider =
     NotifierProvider<UserAvatarNotifier, UserAvatar>(UserAvatarNotifier.new);
 
 class UserAvatarNotifier extends Notifier<UserAvatar> {
+  int _mutationVersion = 0;
+
   @override
   UserAvatar build() {
     _loadPersisted();
@@ -493,8 +540,10 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
   }
 
   Future<void> _loadPersisted() async {
+    final version = _mutationVersion;
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (version != _mutationVersion) return;
       final saved = AppPrefsCache._avatarFromPrefs(prefs);
       AppPrefsCache.userAvatar = saved;
       if (state != saved) {
@@ -504,10 +553,12 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
   }
 
   Future<void> setPresetAvatar(String assetPath) async {
+    _mutationVersion += 1;
     final previousLocal = state.localFilePath;
     final next = UserAvatar.preset(assetPath);
     AppPrefsCache.userAvatar = next;
     AppPrefsCache.prefsSyncPending = true;
+    PrefsSyncStore.bumpMutationVersion();
     state = next;
     if (previousLocal != null) {
       await ref.read(avatarStorageServiceProvider).deleteLocalAvatar(previousLocal);
@@ -520,9 +571,12 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
         markSyncPending: true,
       );
     } catch (_) {}
+    ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<void> setCustomAvatarBytes(Uint8List bytes) async {
+    if (bytes.isEmpty) return;
+    _mutationVersion += 1;
     final storage = ref.read(avatarStorageServiceProvider);
     final savedPath = await storage.saveAvatarBytes(
       bytes,
@@ -531,6 +585,7 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
     final next = UserAvatar.custom(localFilePath: savedPath);
     AppPrefsCache.userAvatar = next;
     AppPrefsCache.prefsSyncPending = true;
+    PrefsSyncStore.bumpMutationVersion();
     state = next;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -540,12 +595,15 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
         markSyncPending: true,
       );
     } catch (_) {}
+    ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<void> clearAvatar() async {
+    _mutationVersion += 1;
     final previousLocal = state.localFilePath;
     AppPrefsCache.userAvatar = UserAvatar.none;
     AppPrefsCache.prefsSyncPending = true;
+    PrefsSyncStore.bumpMutationVersion();
     state = UserAvatar.none;
     if (previousLocal != null) {
       await ref.read(avatarStorageServiceProvider).deleteLocalAvatar(previousLocal);
@@ -558,12 +616,14 @@ class UserAvatarNotifier extends Notifier<UserAvatar> {
         markSyncPending: true,
       );
     } catch (_) {}
+    ref.read(syncServiceProvider).scheduleSync();
   }
 
   Future<void> markRemoteSynced({
     required String localFilePath,
     required String remoteStoragePath,
   }) async {
+    _mutationVersion += 1;
     final next = UserAvatar.custom(
       localFilePath: localFilePath,
       remoteStoragePath: remoteStoragePath,

@@ -38,6 +38,7 @@ final avatarStorageServiceProvider = Provider<AvatarStorageService>((ref) {
 
 class AvatarStorageService {
   static const String _folderName = 'user_avatars';
+  static int _saveSequence = 0;
 
   final Future<Directory> Function() _directoryResolver;
 
@@ -59,7 +60,9 @@ class AvatarStorageService {
     String? previousLocalPath,
   }) async {
     final dir = await _resolveAvatarDir();
-    final fileName = 'avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    _saveSequence += 1;
+    final fileName =
+        'avatar_${DateTime.now().microsecondsSinceEpoch}_$_saveSequence.jpg';
     final file = File(p.join(dir.path, fileName));
     await file.writeAsBytes(bytes, flush: true);
 

@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/models/target_profile.dart';
-import '../../../core/models/user_avatar.dart';
 
 const Uuid _profileUuid = Uuid();
 
@@ -15,8 +14,6 @@ class SpeechProfile {
   final int targetDurationSeconds;
   final bool isActive;
   final int createdAt;
-  final String? avatarRef;
-  final String? localImagePath;
 
   const SpeechProfile({
     required this.id,
@@ -27,8 +24,6 @@ class SpeechProfile {
     required this.targetDurationSeconds,
     this.isActive = false,
     required this.createdAt,
-    this.avatarRef,
-    this.localImagePath,
   });
 
   static const String defaultCapstoneId = 'profile_capstone_defense';
@@ -130,23 +125,6 @@ class SpeechProfile {
 
   String get rushThresholdLabel => '>$rushThreshold WPM';
 
-  UserAvatar get resolvedAvatar {
-    final local = localImagePath?.trim();
-    if (local != null && local.isNotEmpty) {
-      final remote = (avatarRef != null && avatarRef!.startsWith('storage:'))
-          ? avatarRef!.substring('storage:'.length)
-          : null;
-      return UserAvatar.custom(
-        localFilePath: local,
-        remoteStoragePath: remote,
-      );
-    }
-    if (avatarRef != null && avatarRef!.isNotEmpty) {
-      return UserAvatar.fromSyncString(avatarRef);
-    }
-    return UserAvatar.none;
-  }
-
   SpeechProfile copyWith({
     String? id,
     String? title,
@@ -156,9 +134,6 @@ class SpeechProfile {
     int? targetDurationSeconds,
     bool? isActive,
     int? createdAt,
-    String? avatarRef,
-    String? localImagePath,
-    bool clearAvatar = false,
   }) {
     return SpeechProfile(
       id: id ?? this.id,
@@ -170,9 +145,6 @@ class SpeechProfile {
           targetDurationSeconds ?? this.targetDurationSeconds,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
-      avatarRef: clearAvatar ? null : (avatarRef ?? this.avatarRef),
-      localImagePath:
-          clearAvatar ? null : (localImagePath ?? this.localImagePath),
     );
   }
 
@@ -186,8 +158,6 @@ class SpeechProfile {
       'target_duration_seconds': targetDurationSeconds,
       'is_active': isActive ? 1 : 0,
       'created_at': createdAt,
-      'avatar_ref': avatarRef,
-      'local_image_path': localImagePath,
     };
   }
 
@@ -201,8 +171,6 @@ class SpeechProfile {
       targetDurationSeconds: (map['target_duration_seconds'] as num).toInt(),
       isActive: ((map['is_active'] as num?)?.toInt() ?? 0) == 1,
       createdAt: (map['created_at'] as num).toInt(),
-      avatarRef: map['avatar_ref'] as String?,
-      localImagePath: map['local_image_path'] as String?,
     );
   }
 
@@ -217,9 +185,7 @@ class SpeechProfile {
             other.rushThreshold == rushThreshold &&
             other.targetDurationSeconds == targetDurationSeconds &&
             other.isActive == isActive &&
-            other.createdAt == createdAt &&
-            other.avatarRef == avatarRef &&
-            other.localImagePath == localImagePath);
+            other.createdAt == createdAt);
   }
 
   @override
@@ -232,7 +198,5 @@ class SpeechProfile {
         targetDurationSeconds,
         isActive,
         createdAt,
-        avatarRef,
-        localImagePath,
       );
 }
